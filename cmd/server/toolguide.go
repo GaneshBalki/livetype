@@ -1,0 +1,249 @@
+package main
+
+// Guide text shown under each tool (and in its FAQ structured data), so the
+// page has real words for people and search engines, not just a widget.
+
+type faq struct{ Q, A string }
+
+type guide struct {
+	About []string // short paragraphs
+	Steps []string
+	FAQ   []faq
+}
+
+func (t *tool) Guide() *guide { return guides[t.Slug] }
+
+// Related returns up to three other tools from the same group.
+func (t *tool) Related() []*tool {
+	var out []*tool
+	for _, x := range tools {
+		if x != t && x.Group == t.Group && len(out) < 3 {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// LD is the page's JSON-LD: the tool as a web application, plus its FAQ.
+// html/template JSON-encodes it safely inside <script type="application/ld+json">.
+func (t *tool) LD() []any {
+	app := map[string]any{
+		"@context": "https://schema.org", "@type": "WebApplication",
+		"name": t.Name, "url": "https://devshire.in" + t.URL(),
+		"applicationCategory": "DeveloperApplication", "operatingSystem": "Any",
+		"browserRequirements": "Requires JavaScript",
+		"offers":              map[string]any{"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+	}
+	g := t.Guide()
+	if g == nil || len(g.FAQ) == 0 {
+		return []any{app}
+	}
+	qs := make([]any, len(g.FAQ))
+	for i, f := range g.FAQ {
+		qs[i] = map[string]any{"@type": "Question", "name": f.Q,
+			"acceptedAnswer": map[string]any{"@type": "Answer", "text": f.A}}
+	}
+	return []any{app, map[string]any{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": qs}}
+}
+
+const private = "No. Everything runs in your browser on your own device. Nothing you type or paste is sent to our server, logged or saved."
+
+var guides = map[string]*guide{
+	"json": {
+		About: []string{
+			"Paste JSON from an API response, a log line or a config file and get it back neatly indented, or squeezed onto one line for a request body. If the JSON is broken, you see the line and column where it went wrong instead of a vague error.",
+			"Sort keys puts every object's keys in A to Z order, which makes two similar files much easier to compare in the diff checker.",
+		},
+		Steps: []string{
+			"Paste your JSON into the input box, or click Example to try it.",
+			"Pick Format (2 spaces, 4 spaces or tabs) or Minify.",
+			"Turn on Sort keys if you want a stable order.",
+			"Copy the result, or click Share live to walk someone through it.",
+		},
+		FAQ: []faq{
+			{"How do I find the error in invalid JSON?", "The formatter shows the line and column where parsing stopped. Common causes are a trailing comma, single quotes instead of double quotes, or a missing closing bracket."},
+			{"What is the difference between formatting and minifying JSON?", "Formatting adds line breaks and indentation so people can read it. Minifying removes all extra spaces so the JSON is as small as possible for sending over a network. The data is the same either way."},
+			{"Is my JSON uploaded anywhere?", private},
+			{"Does sorting keys change my data?", "No. JSON objects have no meaningful key order, so sorting only changes how the text looks. Arrays keep their order."},
+		},
+	},
+	"timestamp": {
+		About: []string{
+			"A Unix timestamp counts the time since 1 January 1970 in UTC. Paste one and see it as a normal date in UTC, in your own time zone and in ISO 8601, plus how long ago or how far ahead it is.",
+			"It works the other way too: type a date and get the timestamp in seconds and milliseconds.",
+		},
+		Steps: []string{
+			"Paste a timestamp, an ISO date, or a date like 2026-11-27 14:30.",
+			"The unit (seconds, milliseconds or microseconds) is detected from the number of digits.",
+			"Copy any value with its Copy button, or click Use now for the current time.",
+		},
+		FAQ: []faq{
+			{"How do I know if a timestamp is in seconds or milliseconds?", "Count the digits. Timestamps for today's dates have 10 digits in seconds, 13 in milliseconds and 16 in microseconds. The converter detects this for you."},
+			{"Which time zone does a Unix timestamp use?", "None. A Unix timestamp is the same moment everywhere. Only the way it is shown as a date depends on the time zone, which is why both UTC and your local time are listed."},
+			{"Is the local time shown in my time zone?", "Yes. Local time uses the time zone set on your device, so each visitor sees their own."},
+		},
+	},
+	"uuid": {
+		About: []string{
+			"Generate random version 4 UUIDs, or version 7 UUIDs that start with the current time so they sort in creation order. Make one or up to a thousand at once, in upper case or without hyphens.",
+			"Paste any UUID to check its version, and for time-based UUIDs, when it was created.",
+		},
+		Steps: []string{
+			"Choose v4 or v7.",
+			"Set how many you need and the format (upper case, hyphens).",
+			"Copy the list, or click Generate again for new ones.",
+		},
+		FAQ: []faq{
+			{"Should I use UUID v4 or v7?", "Use v4 when you only need a unique ID. Use v7 for database keys: because it starts with the time, new rows are added in order, which keeps indexes smaller and faster."},
+			{"Can two generated UUIDs be the same?", "In practice, no. They come from your browser's secure random generator, and a v4 UUID has 122 random bits, so a repeat is astronomically unlikely."},
+			{"Can I get the creation time from a UUID?", "Only from time-based versions such as v1 and v7. Paste one into Inspect a UUID to see its date. A v4 UUID is fully random and holds no time."},
+		},
+	},
+	"base64": {
+		About: []string{
+			"Base64 turns any text or data into plain letters, digits and a few symbols, so it can travel safely in URLs, JSON, emails and HTTP headers. This tool encodes and decodes it with full UTF-8 support, so emoji and every language work.",
+			"URL-safe mode uses - and _ instead of + and / and drops the = padding, the form used inside JWTs.",
+		},
+		Steps: []string{
+			"Choose Encode or Decode.",
+			"Paste your text. The result updates as you type.",
+			"Turn on URL-safe if the value goes in a URL or token.",
+			"Copy the result, or click Swap to reverse it.",
+		},
+		FAQ: []faq{
+			{"Is Base64 encryption?", "No. Base64 only changes how data is written; anyone can decode it. Never use it to hide passwords or secrets."},
+			{"Why does my Base64 end with = or ==?", "Base64 works in groups of three bytes. When the data doesn't fill the last group, = signs pad it out. URL-safe Base64 usually leaves them off, and this decoder accepts both."},
+			{"Why do I get strange characters after decoding?", "The original data may not have been text, such as an image, or it may have used a different encoding than UTF-8."},
+		},
+	},
+	"url": {
+		About: []string{
+			"URLs can only carry certain characters, so spaces, &, ? and non-English letters are written as percent codes like %20. Encode a value before putting it in a link, or decode a messy URL to read it.",
+			"Paste a full URL to see it split into host, path and every query parameter, already decoded.",
+		},
+		Steps: []string{
+			"Choose Encode or Decode.",
+			"Turn on Encode everything for a single value, such as one query parameter.",
+			"Turn on + means space when decoding form data.",
+			"Read the URL parts below, and copy what you need.",
+		},
+		FAQ: []faq{
+			{"What is the difference between encoding a component and a full URL?", "A full URL keeps characters like : / ? & = because they give the URL its structure. A single component, such as one parameter value, must escape them too, or they would break the URL."},
+			{"Why do spaces sometimes become + and sometimes %20?", "HTML forms send spaces as +, while URLs in general use %20. Both mean a space; this decoder handles either when + means space is on."},
+			{"Is my URL sent to a server?", private},
+		},
+	},
+	"jwt": {
+		About: []string{
+			"A JSON Web Token has three parts separated by dots: a header, a payload of claims and a signature. Paste a token to read the header and payload as formatted JSON, with exp, iat and nbf shown as real dates and a clear note if it has expired.",
+			"Tokens often carry user details, so this decoder works entirely in your browser.",
+		},
+		Steps: []string{
+			"Paste the token, with or without the word Bearer.",
+			"Read the header and payload.",
+			"Check the times to see when it was issued and when it expires.",
+		},
+		FAQ: []faq{
+			{"Does this verify the JWT signature?", "No. Verifying needs the secret or public key the token was signed with, and secret keys should never be pasted into a website. Verify signatures in your own backend."},
+			{"Is it safe to paste a real token here?", "Decoding happens only on your device and the token is never sent anywhere. Still, treat live tokens like passwords and prefer expired or test ones."},
+			{"Can anyone read a JWT?", "Yes. The header and payload are only Base64URL encoded, not encrypted. Never put passwords or secrets in a JWT payload."},
+			{"What do exp, iat and nbf mean?", "exp is when the token expires, iat is when it was issued and nbf is the time before which it must not be accepted. All are Unix timestamps in seconds."},
+		},
+	},
+	"hash": {
+		About: []string{
+			"Get the SHA-1, SHA-256, SHA-384 and SHA-512 hashes of any text at once, updated as you type. Paste a hash you already have, such as a checksum from a download page, and the matching row turns green.",
+			"Text is hashed as UTF-8 using your browser's built-in Web Crypto, so the results match command-line tools like sha256sum.",
+		},
+		Steps: []string{
+			"Type or paste the text.",
+			"Copy the hash you need.",
+			"To check a hash, paste it into Compare with.",
+		},
+		FAQ: []faq{
+			{"Why is there no MD5?", "MD5 is broken: different inputs can be made to give the same hash. Browsers don't include it for that reason. Use SHA-256 instead."},
+			{"Can a hash be reversed to get the original text?", "No. A hash is one-way. But short or common text can be guessed by trying many inputs, so plain hashes are not a safe way to store passwords."},
+			{"Why doesn't my hash match the one from my terminal?", "Usually a hidden newline: echo adds one at the end. Use echo -n, or check for spaces at the start or end of your text."},
+		},
+	},
+	"regex": {
+		About: []string{
+			"Write a regular expression and see every match highlighted in your sample text as you type, with each match's position and capture groups listed. Add a replacement to preview the result of a search and replace.",
+			"It uses your browser's JavaScript regex engine, so what works here works the same in JavaScript and TypeScript code.",
+		},
+		Steps: []string{
+			"Type the pattern, without the surrounding slashes.",
+			"Pick flags: g for all matches, i to ignore case, m for multi-line, s so . matches new lines.",
+			"Paste the text to test against.",
+			"Optionally type a replacement using $1 or $<name>.",
+		},
+		FAQ: []faq{
+			{"Which regex flavour does this use?", "JavaScript (ECMAScript), the one built into your browser. Most patterns also work in Python, Java and Go, but some features, such as lookbehind and named groups, differ in syntax or support."},
+			{"How do I use a capture group in the replacement?", "Write $1 for the first group, $2 for the second, or $<name> for a named group like (?<name>...). $& inserts the whole match."},
+			{"Why does my pattern only find one match?", "Turn on the g (global) flag. Without it, a regular expression stops at the first match."},
+		},
+	},
+	"case": {
+		About: []string{
+			"Type or paste a name and see it in camelCase, PascalCase, snake_case, CONSTANT_CASE, kebab-case, dot.case, Title Case, Sentence case, lower case and UPPER CASE at once.",
+			"It understands input in any of these styles, including camelCase and acronyms like HTTPServer, and converts each line on its own, so you can convert a whole list.",
+		},
+		Steps: []string{
+			"Type or paste your text, one item per line.",
+			"Find the case you need in the list.",
+			"Click Copy next to it.",
+		},
+		FAQ: []faq{
+			{"When should I use camelCase, snake_case or kebab-case?", "It depends on the language: camelCase for JavaScript and Java variables, PascalCase for classes and types, snake_case for Python and database columns, CONSTANT_CASE for constants, and kebab-case for URLs and CSS classes."},
+			{"How are acronyms handled?", "A run of capitals is treated as one word, so HTTPServerError becomes http_server_error and httpServerError."},
+		},
+	},
+	"words": {
+		About: []string{
+			"Count words, characters with and without spaces, sentences, paragraphs and lines as you type, and see roughly how long the text takes to read or say out loud. The most used words are listed too, which helps you spot repetition.",
+		},
+		Steps: []string{
+			"Type or paste your text.",
+			"Read the counts at the top. They update as you type.",
+		},
+		FAQ: []faq{
+			{"How is reading time calculated?", "At 200 words a minute, an average silent reading speed. Speaking time uses 130 words a minute, a comfortable pace for a talk or video."},
+			{"Does it count characters with or without spaces?", "Both. Some limits count spaces and some don't, so each number is shown separately."},
+			{"Is my text saved?", private},
+		},
+	},
+	"markdown": {
+		About: []string{
+			"Write Markdown on one side and see it rendered on the other as you type: headings, bold and italic, links, images, lists, task lists, tables, quotes and code blocks. Copy the rendered HTML when you're done.",
+			"Handy for checking a README, a pull request description or a document before you post it.",
+		},
+		Steps: []string{
+			"Write or paste Markdown on the left.",
+			"Check the preview on the right.",
+			"Copy the Markdown or the HTML, or click Share live to write it together.",
+		},
+		FAQ: []faq{
+			{"Does it support tables and task lists?", "Yes: pipe tables, task lists with - [ ] and - [x], strikethrough with ~~ and fenced code blocks, as used on GitHub."},
+			{"Is HTML inside my Markdown run?", "No. Any HTML you write is shown as plain text, never run, so the preview is always safe."},
+			{"Is my document saved?", "Only in this browser tab, so it survives a page refresh. It is never uploaded."},
+		},
+	},
+	"diff": {
+		About: []string{
+			"Paste two versions of text or code and see what changed: removed lines in red, added lines in green, with the exact words or characters marked. Fold away unchanged parts, ignore whitespace, case or text that always differs like dates and IDs, and copy changes from one side to the other.",
+			"When you need to talk it through, Discuss live opens the diff in a live DevShire session so a teammate can follow along as you type.",
+		},
+		Steps: []string{
+			"Paste the original text on the left and the changed text on the right, open a file, or click Load example.",
+			"Choose Split or Unified view.",
+			"Jump between changes with the arrow buttons or Alt+↑ and Alt+↓.",
+			"Copy the diff as a patch, share a link or save it as a PDF.",
+		},
+		FAQ: []faq{
+			{"Is my text uploaded when I compare?", "No. The comparison runs in your browser. Share links keep both texts inside the link itself, so nothing is stored on our server."},
+			{"Can I compare two files?", "Yes. Click the file icon above either side or drop a file onto it. Syntax colours are picked from the file name."},
+			{"How do I ignore dates, IDs or whitespace?", "Turn on Ignore whitespace or Ignore case, or type text or a regular expression into Ignore text. Matching parts are treated as equal."},
+			{"Can I get the result as a patch file?", "Yes. Copy diff copies a unified diff, the same format git diff produces."},
+		},
+	},
+}

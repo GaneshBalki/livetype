@@ -23,7 +23,8 @@
 <link rel="icon" href="/img/favicon.svg?v=4" type="image/svg+xml">
 <link rel="stylesheet" href="/css/style.css">
 <script src="/js/theme.js"></script>
-{{if .Tool}}<script type="module" src="/js/tools.js"></script>{{end}}
+{{if .Tool}}<script type="module" src="/js/tools.js"></script>
+{{template "ld" .Tool}}{{end}}
 </head>
 <body class="home tools-page">
 <header class="bar top">
@@ -45,7 +46,8 @@
           <ul>{{range .Help}}<li><b>{{.B}}</b> {{.T}}</li>{{end}}</ul>
         </div></details></div>
     <p class="muted tl-blurb">{{.Blurb}} Runs in your browser; nothing is uploaded.</p>
-    <div id="tool" data-tool="{{.Slug}}"><noscript>This tool needs JavaScript.</noscript></div>{{end}}
+    <div id="tool" data-tool="{{.Slug}}"><noscript>This tool needs JavaScript.</noscript></div>
+    {{template "guide" .}}{{end}}
   </main>
 </div>
 {{else}}
@@ -59,10 +61,22 @@
   </section>{{end}}
 </main>
 {{end}}
-<footer class="foot tl-foot">
-  <div class="tl-foot-cols">{{range .Groups}}<div><b>{{.Name}}</b>{{range .Tools}}<a href="{{.URL}}">{{.Name}}</a>{{end}}</div>{{end}}
-    <div><b>DevShire</b><a href="/">Live sessions</a><a href="/tools">All tools</a><a href="/privacy">Privacy</a><a href="https://github.com/GaneshBalki/livetype">GitHub</a></div></div>
-</footer>
+{{template "foot" .Groups}}
 <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
+{{define "foot"}}<footer class="foot tl-foot">
+  <div class="tl-foot-cols">{{range .}}<div><b>{{.Name}}</b>{{range .Tools}}<a href="{{.URL}}">{{.Name}}</a>{{end}}</div>{{end}}
+    <div><b>DevShire</b><a href="/">Live sessions</a><a href="/tools">All tools</a><a href="/privacy">Privacy</a><a href="https://github.com/GaneshBalki/livetype">GitHub</a></div></div>
+</footer>{{end}}
+{{define "ld"}}<script type="application/ld+json">{{.LD}}</script>{{end}}
+{{define "guide"}}{{$t := .}}{{with .Guide}}<section class="tl-guide">
+  <h2>What the {{$t.Name}} does</h2>
+  {{range .About}}<p>{{.}}</p>
+  {{end}}<h2>How to use it</h2>
+  <ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+  <h2>Questions and answers</h2>
+  {{range .FAQ}}<h3>{{.Q}}</h3><p>{{.A}}</p>
+  {{end}}{{with $t.Related}}<h2>Related tools</h2>
+  <div class="tl-cards">{{range .}}<a class="tl-card" href="{{.URL}}"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{{.Icon}}"/></svg></span><b>{{.Name}}</b><span class="muted">{{.Blurb}}</span></a>{{end}}</div>{{end}}
+</section>{{end}}{{end}}

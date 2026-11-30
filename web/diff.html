@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="/css/style.css">
 <script src="/js/theme.js"></script>
 <script type="module" src="/js/diff.js"></script>
+{{template "ld" .Tool}}
 </head>
 <body class="home diff-page">
 <header class="bar top">
@@ -57,6 +58,7 @@
     <label class="check"><input type="checkbox" id="ws"> Ignore whitespace</label>
     <label class="check"><input type="checkbox" id="nocase"> Ignore case</label>
     <button type="button" id="swap" class="ghost sm" title="Swap original and changed">⇄ Swap</button>
+    <button type="button" id="example" class="ghost sm" title="Fill both sides with a small code change">Load example</button>
     <button type="button" id="clear" class="ghost sm">Clear</button>
     <span class="diff-stats" aria-live="polite"><span id="stat-del" class="s-del">−0</span><span id="stat-add" class="s-add">+0</span><span id="stat-hunks" class="muted"></span></span>
     <span class="diff-actions">
@@ -81,9 +83,10 @@
 
 
   <div id="result" class="card diff-out" aria-live="off"></div>
+  {{template "guide" .Tool}}
 
 </main>
-<footer class="foot">DevShire · <a href="/">Live sessions</a> · <a href="/tools">Tools</a> · <a href="/privacy">Privacy</a> · <a href="https://github.com/GaneshBalki/livetype">GitHub</a></footer>
+{{template "foot" .Groups}}
 <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>

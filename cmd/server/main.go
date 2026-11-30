@@ -103,7 +103,7 @@ func routes(mgr *room.Manager, wsh *ws.Handler, g *guard) *http.ServeMux {
 	mux.Handle("GET /img/", static)
 	mux.HandleFunc("GET /{$}", page("index.html"))
 	mux.HandleFunc("GET /privacy", page("privacy.html"))
-	mux.HandleFunc("GET /diff", page("diff.html"))
+	mux.HandleFunc("GET /diff", diffHandler)
 	mux.HandleFunc("GET /tools", toolHandler)
 	mux.HandleFunc("GET /tools/{slug}", toolHandler)
 	mux.HandleFunc("GET /h/{roomId}", page("host.html"))

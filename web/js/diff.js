@@ -69,6 +69,9 @@ const gutters = [A, B].map((ta) => {
 });
 const numberLines = () => gutters.forEach((f) => f());
 const store = (() => { try { return sessionStorage; } catch { return null; } })();
+// View settings (never the text) are remembered across visits on this device.
+const prefStore = (() => { try { return localStorage; } catch { return null; } })();
+const PREFS = ['view', 'ws', 'nocase', 'prec', 'lang', 'wrap', 'fold'];
 
 function apply(s) {
   if (!s || typeof s.a !== 'string' || typeof s.b !== 'string') return;
@@ -76,6 +79,10 @@ function apply(s) {
   for (const k of Object.keys(opt)) if (s.opt && typeof s.opt[k] === typeof opt[k]) opt[k] = s.opt[k];
 }
 async function restore() {
+  try {
+    const p = JSON.parse(prefStore?.getItem('devshire-diff-prefs') || 'null');
+    if (p) for (const k of PREFS) if (typeof p[k] === typeof opt[k]) opt[k] = p[k];
+  } catch { /* nothing saved */ }
   try { apply(JSON.parse(store?.getItem('devshire-diff') || 'null')); } catch { /* nothing saved */ }
   if (location.hash.startsWith('#z=')) {
     try { apply(await unpack(location.hash.slice(3))); } catch { toast('That share link is broken or incomplete.'); }
@@ -118,6 +125,7 @@ function ignoreRe() {
 }
 function save() {
   try { store?.setItem('devshire-diff', JSON.stringify({ a: A.value, b: B.value, opt })); } catch { /* full or blocked */ }
+  try { prefStore?.setItem('devshire-diff-prefs', JSON.stringify(Object.fromEntries(PREFS.map((k) => [k, opt[k]])))); } catch { /* blocked */ }
 }
 
 function compute() {
@@ -150,7 +158,14 @@ function render() {
 function draw() {
   const { rows, la, lb, empty, hunks } = state;
   setStats(state);
-  if (empty) return out.replaceChildren(note('Paste or type text in both boxes. Differences appear here as you type.'));
+  if (empty) {
+    const n = note('Paste or type text in both boxes. Differences appear here as you type. ');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'linkish'; b.textContent = 'Try an example';
+    b.addEventListener('click', () => $('example').click());
+    n.append(b);
+    return out.replaceChildren(n);
+  }
   if (!hunks) return out.replaceChildren(note(opt.ws || opt.nocase || opt.ignore ? 'No differences (ignoring the options you picked).' : 'The two texts are identical.'));
   // Unchanged rows further than CONTEXT from a change fold into one row.
   const near = new Uint8Array(rows.length).fill(opt.fold ? 0 : 1);
@@ -307,6 +322,15 @@ $('swap').addEventListener('click', () => {
   names.reverse();
   const f = document.querySelectorAll('.d-file');
   [f[0].textContent, f[1].textContent] = [f[1].textContent, f[0].textContent];
+  render(); save();
+});
+const EXAMPLE = [
+  "function total(items) {\n  let sum = 0;\n  for (let i = 0; i < items.length; i++) {\n    sum += items[i].price;\n  }\n  return sum;\n}\n\nconsole.log('Total:', total(cart));\n",
+  "function total(items, tax = 0) {\n  const sum = items.reduce((s, item) => s + item.price * item.qty, 0);\n  return sum * (1 + tax);\n}\n\nconsole.log('Total:', total(cart, 0.18).toFixed(2));\n",
+];
+$('example').addEventListener('click', () => {
+  [A.value, B.value] = EXAMPLE; names.fill('example.js');
+  for (const f of document.querySelectorAll('.d-file')) f.textContent = 'example.js';
   render(); save();
 });
 $('clear').addEventListener('click', () => { A.value = B.value = ''; names.fill(''); for (const f of document.querySelectorAll('.d-file')) f.textContent = ''; render(); save(); A.focus(); });
