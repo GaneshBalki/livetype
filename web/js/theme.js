@@ -20,6 +20,16 @@
   addEventListener('afterprint', follow);
 
   addEventListener('DOMContentLoaded', () => {
+    // (i) help popovers open on hover with a mouse; click/tap still toggles them.
+    if (matchMedia('(hover: hover)').matches) {
+      for (const d of document.querySelectorAll('details.info')) {
+        let t;
+        d.addEventListener('mouseenter', () => { clearTimeout(t); d.open = true; });
+        d.addEventListener('mouseleave', () => { t = setTimeout(() => { d.open = false; }, 200); });
+        // A mouse click would close what hover just opened; keyboard (detail 0) still toggles.
+        d.querySelector('summary').addEventListener('click', (e) => { if (e.detail) e.preventDefault(); });
+      }
+    }
     const btn = document.getElementById('theme-toggle');
     if (!btn) return;
     apply(root.dataset.theme);

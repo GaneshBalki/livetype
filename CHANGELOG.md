@@ -4,6 +4,18 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.6.0] - 2026-11-30
+
+### Added
+
+- Every tool page, and the diff checker, now has a short guide below the tool: what it does, how to use it, common questions and related tools. The questions are also marked up as FAQ structured data for search engines.
+- Diff checker: Load example button (also offered in the empty result), and it remembers your view settings (split or unified, wrap, fold, ignore whitespace or case, highlight and colours) on this device. Your text is never remembered between visits.
+- The diff checker has the same full footer as the tool pages, with links to every tool.
+
+### Changed
+
+- The (i) help button opens on hover with a mouse. Click, tap and keyboard still work.
+
 ## [4.5.1] - 2026-11-30
 
 ### Changed
@@ -308,6 +320,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.6.0]: https://github.com/GaneshBalki/livetype/compare/v4.5.1...v4.6.0
 [4.5.1]: https://github.com/GaneshBalki/livetype/compare/v4.5.0...v4.5.1
 [4.5.0]: https://github.com/GaneshBalki/livetype/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/GaneshBalki/livetype/compare/v4.3.1...v4.4.0

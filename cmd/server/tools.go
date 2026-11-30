@@ -17,8 +17,8 @@ type help struct{ B, T string }
 
 type tool struct {
 	Slug, Name, Group, Title, Desc, Blurb, Icon string
-	Href                                         string // set for tools that live elsewhere (the diff checker)
-	Help                                         []help
+	Href                                        string // set for tools that live elsewhere (the diff checker)
+	Help                                        []help
 }
 
 func (t *tool) URL() string {
@@ -152,7 +152,10 @@ type toolPage struct {
 	Groups []toolGroup
 }
 
-var toolTmpl = template.Must(template.ParseFS(web.FS, "tool.html"))
+var (
+	toolTmpl = template.Must(template.ParseFS(web.FS, "tool.html"))
+	diffTmpl = template.Must(template.ParseFS(web.FS, "tool.html", "diff.html")).Lookup("diff.html")
+)
 
 func toolHandler(w http.ResponseWriter, r *http.Request) {
 	var t *tool
@@ -162,6 +165,20 @@ func toolHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	render(w, toolTmpl, t)
+}
+
+// diffHandler renders the diff checker with the shared guide and footer.
+func diffHandler(w http.ResponseWriter, _ *http.Request) {
+	for _, t := range tools {
+		if t.Slug == "diff" {
+			render(w, diffTmpl, t)
+			return
+		}
+	}
+}
+
+func render(w http.ResponseWriter, tmpl *template.Template, t *tool) {
 	data := toolPage{Tool: t}
 	for _, g := range toolGroups {
 		tg := toolGroup{Name: g}
@@ -173,7 +190,7 @@ func toolHandler(w http.ResponseWriter, r *http.Request) {
 		data.Groups = append(data.Groups, tg)
 	}
 	var buf bytes.Buffer
-	if err := toolTmpl.Execute(&buf, data); err != nil {
+	if err := tmpl.Execute(&buf, data); err != nil {
 		log.Printf("tool page: %v", err)
 		http.Error(w, "page error", http.StatusInternalServerError)
 		return
