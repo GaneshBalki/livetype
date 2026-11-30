@@ -4,6 +4,12 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.5.1] - 2026-11-30
+
+### Changed
+
+- Home page title and description now mention the diff checker and developer tools, so search engines describe the whole site.
+
 ## [4.5.0] - 2026-11-27
 
 ### Added
@@ -302,6 +308,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.5.1]: https://github.com/GaneshBalki/livetype/compare/v4.5.0...v4.5.1
 [4.5.0]: https://github.com/GaneshBalki/livetype/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/GaneshBalki/livetype/compare/v4.3.1...v4.4.0
 [4.3.1]: https://github.com/GaneshBalki/livetype/compare/v4.3.0...v4.3.1
