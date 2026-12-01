@@ -105,7 +105,7 @@ var guides = map[string]*guide{
 	"curl": {
 		About: []string{
 			"Paste a curl command and get the same HTTP request as JavaScript fetch, Python requests or Go net/http code. Headers, JSON and form bodies, file uploads, basic auth, cookies and -k are all carried over.",
-			"The quickest way to get a command is from your browser: in DevTools, open the Network tab, right-click a request and choose Copy as cURL (bash). The conversion runs in your browser, so tokens and cookies in the command are never uploaded.",
+			"The quickest way to get a command is from your browser: in DevTools, open the Network tab, right-click a request and choose Copy as cURL. Both the bash and the Windows (cmd) versions work. The conversion runs in your browser, so tokens and cookies in the command are never uploaded.",
 		},
 		Steps: []string{
 			"Paste a curl command, or click Example.",

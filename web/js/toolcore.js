@@ -7,12 +7,18 @@ export function jsonFormat(text, { indent = 2, minify = false, sort = false } = 
   if (p.error) return p;
   let v = p.value;
   if (sort) v = sortKeys(v);
-  return { out: minify ? JSON.stringify(v) : JSON.stringify(v, null, indent === 'tab' ? '\t' : +indent) };
+  return { out: jsonText(v, minify ? undefined : indent === 'tab' ? '\t' : +indent) };
 }
+// JSON.parse rounds whole numbers past 2^53 (IDs like 12345678901234567890 become ...567000).
+// Where the browser gives the source text, keep them exact as BigInt; jsonText prints them back.
+const exact = (k, v, ctx) => (typeof v === 'number' && !Number.isSafeInteger(v) && /^-?\d+$/.test(ctx?.source ?? '') ? BigInt(ctx.source) : v);
+const BIG = 'big' + Math.random().toString(36).slice(2) + ':'; // random, so no real string can match it
+const BIG_RE = new RegExp(`"${BIG}(-?\\d+)"`, 'g');
+export const jsonText = (v, indent) => JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? BIG + x : x), indent).replace(BIG_RE, '$1');
 // jsonParse returns {value} or {error, line, col}.
 export function jsonParse(text) {
   try {
-    return { value: JSON.parse(text) };
+    return { value: JSON.parse(text.replace(/^\uFEFF/, ''), exact) }; // a BOM from a saved file is not an error
   } catch (e) {
     const msg = String(e.message || e);
     const m = /position (\d+)/.exec(msg);
@@ -436,7 +442,7 @@ export function jsonToCsv(text, delim = ',') {
   const rows = v.map((x) => (kind(x) === 'object' ? flatten(x, '', new Map()) : new Map([['value', x]])));
   const cols = [...new Set(rows.flatMap((r) => [...r.keys()]))];
   const cell = (x) => {
-    const s = x == null ? '' : typeof x === 'object' ? JSON.stringify(x) : String(x);
+    const s = x == null ? '' : typeof x === 'object' ? jsonText(x) : String(x);
     return /["\r\n]|^\s|\s$/.test(s) || s.includes(delim) ? `"${s.replaceAll('"', '""')}"` : s;
   };
   const out = [cols.map(cell).join(delim), ...rows.map((r) => cols.map((c) => cell(r.get(c))).join(delim))].join('\n');
@@ -498,7 +504,6 @@ export function csvToJson(text, { delim = guessDelim(text), types = true } = {})
 
 // ---- cURL to code ----
 // shellWords splits a shell command line the way bash would: '...', "...", $'...', \ escapes and \-newline.
-// ponytail: bash quoting only; Chrome's "Copy as cURL (cmd)" with ^ escapes is not read.
 export function shellWords(s) {
   const out = [];
   let cur = null, i = 0;
@@ -543,9 +548,14 @@ const CURL_ARG = { '-X': 'method', '--request': 'method', '-H': 'header', '--hea
 const CURL_SKIP = new Set(['-o', '--output', '-m', '--max-time', '--connect-timeout', '-x', '--proxy', '--retry', '-w', '--write-out', '-c', '--cookie-jar', '-E', '--cert', '--key', '--cacert', '-r', '--range', '--resolve', '-y', '-Y', '--limit-rate', '-K', '--config', '--retry-delay', '--retry-max-time', '--max-redirs', '-D', '--dump-header', '--trace', '--trace-ascii', '--stderr', '-U', '--proxy-user', '--interface', '-C', '--continue-at']);
 const SHORT_WITH_VALUE = 'XHdFubAeTomxwcErKyYDUC';
 
+// fromCmd turns Chrome's Windows "Copy as cURL (cmd)" into bash quoting: ^ escapes each
+// character, a line ends in " ^", and a newline inside a value is "^" plus two newlines.
+// What is left ("..." with \" and \\ inside) is read by shellWords like bash.
+const fromCmd = (s) => (/\^"|\s\^\r?\n/.test(s) ? s.replace(/\^\r?\n\r?\n/g, '\n').replace(/\^\r?\n/g, ' ').replace(/\^(.)/g, '$1') : s);
+
 // parseCurl turns a curl command into {method, url, headers, body, form, user, insecure, notes}. Throws on bad input.
 export function parseCurl(text) {
-  const w = shellWords(text.trim());
+  const w = shellWords(fromCmd(text.trim()));
   if (!w.length || !/(^|[/\\])curl(\.exe)?$/i.test(w[0])) throw new Error('Paste a command that starts with curl.');
   const r = { method: '', url: '', headers: [], data: [], form: [], user: '', get: false, head: false, insecure: false, json: false, notes: [] };
   const header = (k, v) => r.headers.push([k, v]);
@@ -630,8 +640,9 @@ function toFetch(req) {
     out.push('');
     opts.push('  body: form');
   } else if (req.body != null) {
-    const j = jsonBody(req);
-    opts.push(j !== undefined ? `  body: JSON.stringify(${indentRest(JSON.stringify(j, null, 2), '  ')})` : `  body: ${q(req.body)}`);
+    let lit;
+    try { lit = JSON.stringify(jsonBody(req), null, 2); } catch { /* a BigInt: JavaScript would round it, so send the text as is */ }
+    opts.push(lit ? `  body: JSON.stringify(${indentRest(lit, '  ')})` : `  body: ${q(req.body)}`);
   }
   if (req.headers.some(([k]) => /^(cookie|user-agent|referer|host)$/i.test(k))) out.push('// Browsers drop Cookie, User-Agent, Referer and Host headers; they work in Node.js 18+.');
   if (req.insecure) out.push('// -k (skip TLS certificate checks) has no fetch equivalent.');
@@ -644,7 +655,7 @@ function py(v, pad = '') {
   if (v === null) return 'None';
   if (v === true) return 'True';
   if (v === false) return 'False';
-  if (typeof v !== 'object') return JSON.stringify(v);
+  if (typeof v !== 'object') return jsonText(v);
   const inner = pad + '    ';
   if (Array.isArray(v)) return v.length ? `[\n${v.map((x) => inner + py(x, inner)).join(',\n')},\n${pad}]` : '[]';
   const e = Object.entries(v);
@@ -797,7 +808,7 @@ export function detectPaste(text) {
   if (/^curl\s/i.test(s)) return hit('curl', 'cURL to Code', 'a cURL command', { text: s });
   if (/^(Bearer\s+)?eyJ[\w-]*\.eyJ[\w-]*\.[\w-]*$/.test(s)) return hit('jwt', 'JWT Decoder', 'a JWT', { text: s });
   if (/^[{[]/.test(s) && !jsonParse(s).error) return hit('json', 'JSON Formatter', 'JSON', { text: s });
-  if (/^(select|insert|update|delete|with|create|alter)\s/i.test(s)) return hit('sql', 'SQL Formatter', 'SQL', { text: s });
+  if (/^(select\s[\s\S]*\sfrom\s|insert\s+into\s|update\s+\S+\s+set\s|delete\s+from\s|with\s+(recursive\s+)?\w+\s+as\s*\(|(create|alter|drop)\s+(table|view|index|unique\s+index|schema|database)\s)/i.test(s)) return hit('sql', 'SQL Formatter', 'SQL', { text: s });
   if (/^\d{10}(\d{3})?$/.test(s)) return hit('timestamp', 'Timestamp Converter', 'a Unix timestamp', { text: s });
   if (uuidInfo(s)) return hit('uuid', 'UUID Generator', 'a UUID', { check: s });
   if (/^https?:\/\/\S+$/.test(s) && /%[0-9a-f]{2}/i.test(s)) return hit('url', 'URL Encoder', 'an encoded URL', { text: s, mode: 'decode' });

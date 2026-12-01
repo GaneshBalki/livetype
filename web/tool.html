@@ -72,7 +72,7 @@
 {{define "ld"}}<script type="application/ld+json">{{.LD}}</script>{{end}}
 {{define "guide"}}{{$t := .}}{{with .Guide}}<section class="tl-guide">
   <div class="tl-guide-top"><div>
-  <h2>What the {{$t.Name}} does</h2>
+  <h2>What {{$t.Name}} does</h2>
   {{range .About}}<p>{{.}}</p>
   {{end}}</div><div>
   <h2>How to use it</h2>
