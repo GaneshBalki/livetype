@@ -59,6 +59,18 @@ function check(label, on, onChange) {
 const copyBtn = (get) => button('Copy', () => { const t = get(); if (t) copy(t); else toast('Nothing to copy yet.'); }, 'ghost sm');
 const bar = (...kids) => h('div', 'diff-bar tl-bar', ...kids);
 const grow = () => h('span', 'tl-grow');
+const example = (fn) => button('Example', fn, 'ghost sm tl-ex');
+// emptyNote: what an empty result shows. "Try an example" clicks the tool's Example
+// button; CSS hides it on tools that have none.
+function emptyNote(msg) {
+  if (!msg) return h('p', 'tl-empty');
+  const ico = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  ico.setAttribute('viewBox', '0 0 24 24');
+  ico.setAttribute('class', 'icon');
+  ico.setAttribute('aria-hidden', 'true');
+  ico.innerHTML = '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>';
+  return h('div', 'tl-empty', ico, h('p', 'muted', msg), button('Try an example', () => root.querySelector('.tl-ex')?.click(), 'ghost sm tl-try'));
+}
 // toJson: a button that opens get()'s text in the JSON Formatter (a hand-off through sessionStorage).
 const toJson = (get) => button('Open in JSON Formatter', () => { const t = get(); if (t) openTool('json', { text: t }); else toast('Nothing to open yet.'); });
 
@@ -77,7 +89,7 @@ function out(lang) {
       wrap.classList.remove('err');
     },
     error(msg) { text = ''; view = null; wrap.replaceChildren(h('p', 'tl-err', msg)); wrap.classList.add('err'); },
-    empty(msg) { text = ''; view = null; wrap.replaceChildren(h('p', 'muted tl-empty', msg)); wrap.classList.remove('err'); },
+    empty(msg) { text = ''; view = null; wrap.replaceChildren(emptyNote(msg)); wrap.classList.remove('err'); },
   };
 }
 // rows: label / value table with a copy button on each row.
@@ -145,7 +157,7 @@ const TOOLS = {
     root.append(
       bar(seg([[false, 'Format'], [true, 'Minify']], s.minify, (v) => { s.minify = v; run(); }, 'Output style'),
         h('label', 'opt', 'Indent ', ind), check('Sort keys', s.sort, (v) => { s.sort = v; run(); }), grow(),
-        button('Example', () => { input.value = EXAMPLE_JSON; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
+        example(() => { input.value = EXAMPLE_JSON; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
         shareBtn('json', () => o.text || input.value)),
       h('div', 'tl-two', box('Input', input), box('Output', o.el, stat, copyBtn(() => o.text))),
     );
@@ -161,10 +173,10 @@ const TOOLS = {
     let report = '';
     const short = (v) => { const t = jsonText(v); return t.length > 120 ? t.slice(0, 117) + '…' : t; };
     const val = (d) => (d.op === 'changed' ? `${short(d.from)} → ${short(d.to)}` : short(d.op === 'added' ? d.to : d.from));
-    const say = (cls, msg, st = '', stCls = 'muted') => { report = ''; res.replaceChildren(h('p', cls, msg)); stat.textContent = st; stat.className = `small tl-stat ${stCls}`; };
+    const say = (cls, msg, st = '', stCls = 'muted') => { report = ''; res.replaceChildren(cls ? h('p', cls, msg) : emptyNote(msg)); stat.textContent = st; stat.className = `small tl-stat ${stCls}`; };
     const run = () => {
       s.a = ia.value; s.b = ib.value; save(s);
-      if (!s.a.trim() || !s.b.trim()) return say('muted tl-empty', 'Paste JSON on both sides to see what changed.');
+      if (!s.a.trim() || !s.b.trim()) return say('', 'Paste JSON on both sides to see what changed.');
       const pa = jsonParse(s.a), pb = jsonParse(s.b);
       for (const [p, name] of [[pa, 'Original'], [pb, 'Changed']]) {
         if (p.error) return say('tl-err', `${name}: ${p.line ? `line ${p.line}, column ${p.col}: ` : ''}${p.error}`, 'Invalid', 'bad');
@@ -182,7 +194,7 @@ const TOOLS = {
     const format = () => { for (const t of [ia, ib]) { const r = jsonFormat(t.value); if (r.out) t.value = r.out; } run(); };
     root.append(
       bar(button('Format both', format), button('⇄ Swap', () => { [ia.value, ib.value] = [ib.value, ia.value]; run(); }), grow(),
-        button('Example', () => { ia.value = EXAMPLE_JSON; ib.value = EXAMPLE_JSON_B; format(); }), button('Clear', () => { ia.value = ib.value = ''; run(); ia.focus(); })),
+        example(() => { ia.value = EXAMPLE_JSON; ib.value = EXAMPLE_JSON_B; format(); }), button('Clear', () => { ia.value = ib.value = ''; run(); ia.focus(); })),
       h('div', 'tl-two', box('Original', ia), box('Changed', ib)),
       box('Differences', res, stat, copyBtn(() => report)),
     );
@@ -225,7 +237,7 @@ const TOOLS = {
     input.addEventListener('input', debounce(run, 200));
     root.append(
       bar(modeSeg, h('label', 'opt', 'Separator ', sep), typesChk, grow(),
-        button('Example', () => { input.value = s.mode === 'json' ? jsonFormat(EXAMPLE_ROWS).out : EXAMPLE_CSV; run(); }),
+        example(() => { input.value = s.mode === 'json' ? jsonFormat(EXAMPLE_ROWS).out : EXAMPLE_CSV; run(); }),
         button('⇄ Swap', () => { if (!cur().text) return; input.value = cur().text; modeSeg.children[s.mode === 'json' ? 1 : 0].click(); }),
         button('Clear', () => { input.value = ''; run(); input.focus(); })),
       h('div', 'tl-two', inBox, outBox),
@@ -247,7 +259,7 @@ const TOOLS = {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const run = () => {
       s.text = input.value; save(s);
-      if (!s.text.trim()) return res.replaceChildren(h('p', 'muted tl-empty', 'Type a cron schedule above, or pick a common one.'));
+      if (!s.text.trim()) return res.replaceChildren(emptyNote('Type a cron schedule above, or pick a common one.'));
       let c;
       try { c = cronParse(s.text); } catch (e) { return res.replaceChildren(h('p', 'tl-err', e.message)); }
       const next = cronNext(c.fields, Date.now(), 5, s.utc);
@@ -295,7 +307,7 @@ const TOOLS = {
     input.addEventListener('input', debounce(run));
     root.append(
       bar(seg(Object.entries(CURL_LANGS).map(([k, [name]]) => [k, name.split(' ')[0]]), s.lang, (v) => { s.lang = v; run(); }, 'Language'), grow(),
-        button('Example', () => { input.value = EXAMPLE_CURL; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+        example(() => { input.value = EXAMPLE_CURL; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
       box('cURL command', input), notes, codeBox,
     );
     run();
@@ -323,7 +335,7 @@ const TOOLS = {
       bar(seg([[false, 'Format'], [true, 'Minify']], s.minify, (v) => { s.minify = v; run(); }, 'Output style'),
         pick('Keywords', [['upper', 'UPPER'], ['lower', 'lower'], ['keep', 'As typed']], 'kw'),
         pick('Indent', [['2', '2 spaces'], ['4', '4 spaces'], ['tab', 'Tabs']], 'indent'), grow(),
-        button('Example', () => { input.value = EXAMPLE_SQL; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
+        example(() => { input.value = EXAMPLE_SQL; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
         shareBtn('sql', () => o.text || input.value)),
       h('div', 'tl-two', box('Input', input), box('Formatted', o.el, copyBtn(() => o.text))),
     );
@@ -425,7 +437,7 @@ const TOOLS = {
     };
     input.addEventListener('input', debounce(run));
     root.append(
-      bar(grow(), button('Example', () => { input.value = EXAMPLE_JWT; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
+      bar(grow(), example(() => { input.value = EXAMPLE_JWT; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
         shareBtn('json', () => (pay.text ? `// header\n${head.text}\n\n// payload\n${pay.text}` : ''))),
       box('Token', input), msg,
       h('div', 'tl-two', box('Header', head.el, copyBtn(() => head.text)), box('Payload', pay.el, toJson(() => pay.text), copyBtn(() => pay.text))), claims,
@@ -450,7 +462,7 @@ const TOOLS = {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const run = () => {
       s.text = input.value; save(s);
-      if (!s.text.trim()) return res.replaceChildren(h('p', 'muted tl-empty', 'Type a timestamp or a date above.'));
+      if (!s.text.trim()) return res.replaceChildren(emptyNote('Type a timestamp or a date above.'));
       const r = parseTime(s.text);
       if (!r) return res.replaceChildren(h('p', 'tl-err', 'Not a timestamp or a date this tool understands.'));
       const d = r.date, ms = d.getTime();
@@ -517,7 +529,7 @@ const TOOLS = {
     const res = h('div');
     const run = () => {
       s.text = input.value; save(s);
-      res.replaceChildren(s.text.trim() ? rows(Object.keys(CASES).map((k) => [CASES[k][0], convertCase(s.text, k)])) : h('p', 'muted tl-empty', 'Every case appears here.'));
+      res.replaceChildren(s.text.trim() ? rows(Object.keys(CASES).map((k) => [CASES[k][0], convertCase(s.text, k)])) : emptyNote('Every case appears here.'));
     };
     input.addEventListener('input', debounce(run));
     root.append(box('Input', input, button('Clear', () => { input.value = ''; run(); input.focus(); })), box('Converted', res));

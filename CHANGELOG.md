@@ -4,6 +4,22 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.10.0] - 2026-12-01
+
+### Added
+
+- "Recently used" row at the top of the home page and the Tools page, showing your last four tools. It is kept only in your own browser, and Clear removes it.
+- Empty result boxes now show a small icon, one line of help and a "Try an example" button that fills in the tool's example.
+- An "All tools" card at the end of the home page tool grid.
+
+### Changed
+
+- Light mode now uses the same green as dark mode, so the site is one colour in both. The logo mark and browser tab icon are green too. In JSON Compare, "changed" is now amber so it never looks like "added".
+- Tool cards: the icon fills with colour on hover, and cards press in slightly when clicked. Turned off for people who prefer less motion.
+- The home page shows tools three to a row, so every row is full.
+- The footer on tool pages and the Diff Checker lines up with the page above it, on phones too.
+- The words under the Start button and on the Tools page no longer say "Free".
+
 ## [4.9.1] - 2026-12-01
 
 ### Added
@@ -386,6 +402,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.10.0]: https://github.com/GaneshBalki/livetype/compare/v4.9.1...v4.10.0
 [4.9.1]: https://github.com/GaneshBalki/livetype/compare/v4.9.0...v4.9.1
 [4.9.0]: https://github.com/GaneshBalki/livetype/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/GaneshBalki/livetype/compare/v4.7.0...v4.8.0

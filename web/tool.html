@@ -54,7 +54,7 @@
 <main class="tl-index">
   <div class="diff-intro">
     <h1>Developer tools</h1>
-    <p class="muted">Small, fast tools for everyday work. Free, no sign-up, and they run in your browser, so nothing you paste is uploaded. Each one can turn into a live session with one click.</p>
+    <p class="muted">Small, fast tools for everyday work. No sign-up, and they run in your browser, so nothing you paste is uploaded. Each one can turn into a live session with one click.</p>
   </div>
   {{range .Groups}}<section class="tl-cards-group"><h2>{{.Name}}</h2>
     <div class="tl-cards">{{range .Tools}}<a class="tl-card" href="{{.URL}}"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{{.Icon}}"/></svg></span><b>{{.Name}}</b><span class="muted">{{.Blurb}}</span></a>{{end}}</div>

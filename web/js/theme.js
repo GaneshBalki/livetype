@@ -32,6 +32,7 @@
       }
     }
     quickSwitcher();
+    recent();
     const btn = document.getElementById('theme-toggle');
     if (!btn) return;
     apply(root.dataset.theme);
@@ -99,5 +100,39 @@
     btn.append(el('kbd', '', mac ? '⌘K' : 'Ctrl K'));
     btn.addEventListener('click', open);
     toggle.before(btn);
+  }
+
+  // Recently used tools: tool pages remember themselves (in this browser only);
+  // the home and /tools pages show the last four as copies of their own cards.
+  function recent() {
+    const key = 'devshire:recent', here = location.pathname, ok = /^\/tools\/[\w-]+$|^\/diff$/;
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(key)) || []; } catch { /* blocked or damaged: start empty */ }
+    list = Array.isArray(list) ? list.filter((p) => typeof p === 'string' && ok.test(p)) : [];
+    if (ok.test(here)) {
+      try { localStorage.setItem(key, JSON.stringify([here, ...list.filter((p) => p !== here)].slice(0, 4))); } catch { /* not remembered */ }
+      return;
+    }
+    const home = here === '/';
+    const at = document.querySelector(home ? '.home-tools .tl-cards' : '.tl-index .tl-cards-group');
+    if (!at || !list.length) return;
+    const cards = [...document.querySelectorAll('.tl-card')];
+    const picks = list.map((p) => cards.find((c) => c.getAttribute('href') === p)).filter(Boolean);
+    if (!picks.length) return;
+    const sec = document.createElement('section');
+    sec.className = 'tl-cards-group tl-recent';
+    const head = document.createElement('div');
+    head.className = 'tl-recent-head';
+    const h = document.createElement(home ? 'h3' : 'h2');
+    h.textContent = 'Recently used';
+    const clear = document.createElement('button');
+    clear.type = 'button'; clear.className = 'linkish small'; clear.textContent = 'Clear';
+    clear.addEventListener('click', () => { try { localStorage.removeItem(key); } catch { /* nothing saved */ } sec.remove(); });
+    head.append(h, clear);
+    const grid = document.createElement('div');
+    grid.className = 'tl-cards';
+    grid.append(...picks.map((c) => c.cloneNode(true)));
+    sec.append(head, grid);
+    at.before(sec);
   }
 })();
