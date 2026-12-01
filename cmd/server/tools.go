@@ -82,7 +82,7 @@ var tools = []*tool{
 		Desc:  "Paste a curl command and get the same request as JavaScript fetch, Python requests or Go net/http. Headers, JSON bodies, forms and auth included.",
 		Blurb: "Turn a curl command into fetch, Python or Go code.",
 		Help: []help{
-			{"From Chrome:", "Network tab → right-click a request → Copy → Copy as cURL (bash)."},
+			{"From Chrome:", "Network tab → right-click a request → Copy → Copy as cURL (bash or cmd)."},
 			{"Reads:", "-X, -H, -d, --data-raw, --json, -F, -u, -b, -A, -G, -k and more."},
 			{"Private:", "the command is converted in your browser, so tokens in it stay with you."},
 		}},
@@ -95,7 +95,7 @@ var tools = []*tool{
 			{"Options:", "UPPER or lower keywords, 2 or 4 spaces or tabs, or Minify to one line."},
 			{"Private:", "queries are formatted in your browser and never uploaded."},
 		}},
-	{Slug: "uuid", Name: "UUID Generator", Group: "Data", Icon: "M4 7h16M4 12h16M4 17h10",
+	{Slug: "uuid", Name: "UUID Generator", Group: "Data", Icon: "M3 5h18v14H3zM7 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 16c.6-1.6 1.8-2.4 3-2.4s2.4.8 3 2.4M14 10h4M14 14h3",
 		Title: "UUID Generator – v4 and v7, Bulk, Online | DevShire",
 		Desc:  "Generate random v4 or time-ordered v7 UUIDs, one or thousands at once, and check any UUID's version and time. Runs in your browser.",
 		Blurb: "Make v4 or v7 UUIDs in bulk, and inspect any UUID.",

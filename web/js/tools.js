@@ -3,7 +3,7 @@
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile } from './common.js';
 import { codeView, paint, codeHtml } from './code.js';
-import { jsonFormat, jsonParse, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool } from './toolcore.js';
+import { jsonFormat, jsonParse, jsonText, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -60,7 +60,7 @@ const copyBtn = (get) => button('Copy', () => { const t = get(); if (t) copy(t);
 const bar = (...kids) => h('div', 'diff-bar tl-bar', ...kids);
 const grow = () => h('span', 'tl-grow');
 // toJson: a button that opens get()'s text in the JSON Formatter (a hand-off through sessionStorage).
-const toJson = (get) => button('Open in JSON Formatter', () => { const t = get(); if (t) openTool('json', { text: t }); });
+const toJson = (get) => button('Open in JSON Formatter', () => { const t = get(); if (t) openTool('json', { text: t }); else toast('Nothing to open yet.'); });
 
 // out: a read-only result area. JSON gets colours; errors are shown in red.
 function out(lang) {
@@ -159,7 +159,7 @@ const TOOLS = {
     const stat = h('span', 'muted small tl-stat');
     const res = h('div', 'tl-rows');
     let report = '';
-    const short = (v) => { const t = JSON.stringify(v); return t.length > 120 ? t.slice(0, 117) + '…' : t; };
+    const short = (v) => { const t = jsonText(v); return t.length > 120 ? t.slice(0, 117) + '…' : t; };
     const val = (d) => (d.op === 'changed' ? `${short(d.from)} → ${short(d.to)}` : short(d.op === 'added' ? d.to : d.from));
     const say = (cls, msg, st = '', stCls = 'muted') => { report = ''; res.replaceChildren(h('p', cls, msg)); stat.textContent = st; stat.className = `small tl-stat ${stCls}`; };
     const run = () => {
@@ -181,9 +181,8 @@ const TOOLS = {
     for (const t of [ia, ib]) t.addEventListener('input', debounce(run, 250));
     const format = () => { for (const t of [ia, ib]) { const r = jsonFormat(t.value); if (r.out) t.value = r.out; } run(); };
     root.append(
-      bar(button('Example', () => { ia.value = EXAMPLE_JSON; ib.value = EXAMPLE_JSON_B; format(); }), button('Format both', format),
-        button('⇄ Swap', () => { [ia.value, ib.value] = [ib.value, ia.value]; run(); }), grow(),
-        button('Clear', () => { ia.value = ib.value = ''; run(); ia.focus(); })),
+      bar(button('Format both', format), button('⇄ Swap', () => { [ia.value, ib.value] = [ib.value, ia.value]; run(); }), grow(),
+        button('Example', () => { ia.value = EXAMPLE_JSON; ib.value = EXAMPLE_JSON_B; format(); }), button('Clear', () => { ia.value = ib.value = ''; run(); ia.focus(); })),
       h('div', 'tl-two', box('Original', ia), box('Changed', ib)),
       box('Differences', res, stat, copyBtn(() => report)),
     );
@@ -274,7 +273,7 @@ const TOOLS = {
 
   curl() {
     const s = { text: '', lang: 'javascript', ...saved };
-    const input = area('Paste a curl command, e.g. from Chrome DevTools: Network → right-click → Copy as cURL (bash)', 8);
+    const input = area('Paste a curl command, e.g. from Chrome DevTools: Network → right-click → Copy as cURL', 8);
     input.value = s.text;
     const slot = h('div');
     const notes = h('div');
@@ -426,7 +425,7 @@ const TOOLS = {
     };
     input.addEventListener('input', debounce(run));
     root.append(
-      bar(button('Example', () => { input.value = EXAMPLE_JWT; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }), grow(),
+      bar(grow(), button('Example', () => { input.value = EXAMPLE_JWT; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
         shareBtn('json', () => (pay.text ? `// header\n${head.text}\n\n// payload\n${pay.text}` : ''))),
       box('Token', input), msg,
       h('div', 'tl-two', box('Header', head.el, copyBtn(() => head.text)), box('Payload', pay.el, toJson(() => pay.text), copyBtn(() => pay.text))), claims,
@@ -644,3 +643,7 @@ try {
 } finally {
   root.dataset.ready = '';
 }
+
+// Phones show the tool list as a sideways strip; scroll it so the current tool is in view.
+const side = document.querySelector('.tl-side'), here = side?.querySelector('a.on');
+if (here && side.scrollWidth > side.clientWidth) side.scrollLeft += here.getBoundingClientRect().left - side.getBoundingClientRect().left - 16;

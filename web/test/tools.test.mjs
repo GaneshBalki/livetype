@@ -165,11 +165,34 @@ console.log('tools 4.8 ok');
   assert.equal(slug('Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig'), 'jwt');
   assert.equal(slug(' {"a": [1]} '), 'json');
   assert.equal(slug('{not json'), null);
-  assert.equal(slug('SELECT 1'), 'sql');
+  assert.equal(slug('SELECT id FROM users'), 'sql');
   assert.equal(slug('1764253800000'), 'timestamp');
   assert.equal(slug('12345'), null);
   assert.equal(slug('0 9 * * 1-5'), 'cron');
   assert.equal(slug('https://x.io/?q=a%20b'), 'url');
   assert.equal(slug('just some words'), null);
   console.log('tools 4.9 ok');
+}
+
+// 4.9.1: big numbers stay exact, a BOM is fine, Windows "Copy as cURL (cmd)", fewer SQL false alarms.
+{
+  const T = await import('../js/toolcore.js');
+  assert.equal(T.jsonFormat('\uFEFF{"id":12345678901234567890,"n":-98765432109876543210,"f":1.5}', { minify: true }).out, '{"id":12345678901234567890,"n":-98765432109876543210,"f":1.5}');
+  assert.equal(T.jsonDiff(T.jsonParse('{"id":12345678901234567890}').value, T.jsonParse('{"id":12345678901234567891}').value).length, 1);
+  assert.equal(T.jsonToCsv('[{"id":12345678901234567890}]').out, 'id\n12345678901234567890');
+  const big = T.parseCurl(`curl x.com --json '{"id":12345678901234567890}'`);
+  assert.match(T.CURL_LANGS.python[1](big), /"id": 12345678901234567890,/);
+  assert.match(T.CURL_LANGS.javascript[1](big), /body: "\{\\"id\\":12345678901234567890\}"/); // raw text: JS would round it
+  // Chrome's own Windows escaper, to build a real (cmd) sample.
+  const win = (s) => '^"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[^a-zA-Z0-9\s_\-:=+~'/.',?;()*`&]/g, '^$&').replace(/%(?=[a-zA-Z0-9_])/g, '%^').replace(/\r?\n/g, '^\n\n') + '^"';
+  const body = '{"q":"50% off & <more>","path":"C:\\\\tmp"}\nline 2';
+  const r = T.parseCurl(`curl ${win('https://x.com/a?b=1&c=%20d')} ^\n  -H ${win('cookie: a=1; b="2"')} ^\n  --data-raw ${win(body)} ^\n  --compressed`);
+  assert.equal(r.url, 'https://x.com/a?b=1&c=%20d');
+  assert.deepEqual(r.headers[0], ['cookie', 'a=1; b="2"']);
+  assert.equal(r.body, body);
+  assert.equal(T.parseCurl(`curl 'https://x.com' -d 'a^b'`).body, 'a^b'); // bash: ^ is plain text
+  const slug = (s) => T.detectPaste(s)?.slug ?? null;
+  for (const s of ['select a from t', 'insert into t values (1)', 'update t set a=1', 'delete from t', 'with x as (select 1) select * from x', 'create table t (a int)']) assert.equal(slug(s), 'sql', s);
+  for (const s of ['with a friend we went', 'delete this later', 'select the best one', 'create a new account']) assert.equal(slug(s), null, s);
+  console.log('tools 4.9.1 ok');
 }

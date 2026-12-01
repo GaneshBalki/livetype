@@ -4,6 +4,27 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.9.1] - 2026-12-01
+
+### Added
+
+- cURL to Code reads Chrome's Windows "Copy as cURL (cmd)" format as well as the bash one.
+
+### Changed
+
+- On phones, the Example, Clear and Share buttons stay together on their own row instead of wrapping one at a time.
+- On phones, the tool strip at the top scrolls to the tool you are on.
+- The header now lines up with the page below it on tool pages and the Diff Checker.
+- JSON Compare and JWT Decoder put Example and Clear on the right, like the other tools.
+- UUID Generator has its own icon instead of sharing one with Word Counter.
+- Pasting ordinary text that starts with "with", "delete" or "update" on the home page no longer offers the SQL Formatter.
+
+### Fixed
+
+- JSON Formatter, JSON Compare, JSON to CSV and cURL to Code kept only 16 to 17 digits of very large whole numbers, so an ID like 12345678901234567890 became 12345678901234567000. These numbers now stay exact.
+- JSON that starts with an invisible byte order mark (common in files saved on Windows) is no longer an error.
+- "Open in JSON Formatter" on an empty JWT now says there is nothing to open instead of doing nothing.
+
 ## [4.9.0] - 2026-12-01
 
 ### Added
@@ -365,6 +386,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.9.1]: https://github.com/GaneshBalki/livetype/compare/v4.9.0...v4.9.1
 [4.9.0]: https://github.com/GaneshBalki/livetype/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/GaneshBalki/livetype/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/GaneshBalki/livetype/compare/v4.6.1...v4.7.0

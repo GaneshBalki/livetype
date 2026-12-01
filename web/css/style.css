@@ -1160,3 +1160,11 @@ button.end-session:hover { background: var(--danger-soft); }
 .home-paste-tip { margin-top: -4px; }
 .paste-hint { position: fixed; left: 50%; bottom: 24px; z-index: 10; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 8px 8px 8px 16px; border: 1px solid var(--border-strong); border-radius: calc(var(--radius-sm) + 4px); background: var(--surface); box-shadow: 0 12px 32px -8px rgb(0 0 0 / .35); font-size: 14px; transform: translateX(-50%); animation: toast-in .25s cubic-bezier(.2, .8, .2, 1); }
 .paste-hint span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 4.9.1: the header lines up with the page under it */
+.tools-page .top { max-width: 1180px; }
+.diff-page .top { max-width: 1280px; }
+/* Phones: the action buttons (Example, Clear, Share) move to their own row together instead of wrapping one by one. */
+@media (max-width: 640px) {
+  .tl-bar > .tl-grow:not(:first-child) { flex-basis: 100%; height: 0; margin-top: -8px; }
+}
