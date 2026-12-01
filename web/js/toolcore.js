@@ -495,3 +495,324 @@ export function csvToJson(text, { delim = guessDelim(text), types = true } = {})
   const list = body.map((r) => Object.fromEntries(keys.map((k, i) => [k, types ? typed(r[i] ?? '') : r[i] ?? ''])));
   return { out: JSON.stringify(list, null, 2), rows: list.length, cols: keys.length, delim };
 }
+
+// ---- cURL to code ----
+// shellWords splits a shell command line the way bash would: '...', "...", $'...', \ escapes and \-newline.
+// ponytail: bash quoting only; Chrome's "Copy as cURL (cmd)" with ^ escapes is not read.
+export function shellWords(s) {
+  const out = [];
+  let cur = null, i = 0;
+  const C = { n: '\n', t: '\t', r: '\r', '\\': '\\', "'": "'", '"': '"', 0: '\0', e: '\x1b', a: '\x07', b: '\b', f: '\f', v: '\v' };
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '\\' && (s[i + 1] === '\n' || s[i + 1] === '\r')) { i += s[i + 1] === '\r' && s[i + 2] === '\n' ? 3 : 2; continue; }
+    if (/\s/.test(c)) { if (cur !== null) out.push(cur); cur = null; i++; continue; }
+    cur ??= '';
+    if (c === "'") {
+      const j = s.indexOf("'", i + 1);
+      if (j < 0) throw new Error('A single quote is never closed.');
+      cur += s.slice(i + 1, j); i = j + 1;
+    } else if (c === '$' && s[i + 1] === "'") {
+      i += 2;
+      while (i < s.length && s[i] !== "'") {
+        if (s[i] !== '\\') { cur += s[i++]; continue; }
+        const e = s[i + 1], hex = /^x([0-9a-fA-F]{1,2})|^u([0-9a-fA-F]{4})/.exec(s.slice(i + 1));
+        if (hex) { cur += String.fromCharCode(parseInt(hex[1] || hex[2], 16)); i += 1 + hex[0].length; }
+        else { cur += C[e] ?? '\\' + e; i += 2; }
+      }
+      if (i >= s.length) throw new Error('A $\'...\' quote is never closed.');
+      i++;
+    } else if (c === '"') {
+      i++;
+      while (i < s.length && s[i] !== '"') {
+        if (s[i] === '\\' && '"\\$`\n'.includes(s[i + 1])) { if (s[i + 1] !== '\n') cur += s[i + 1]; i += 2; } else cur += s[i++];
+      }
+      if (i >= s.length) throw new Error('A double quote is never closed.');
+      i++;
+    } else if (c === '\\') { cur += s[i + 1] ?? ''; i += 2; }
+    else { cur += c; i++; }
+  }
+  if (cur !== null) out.push(cur);
+  return out;
+}
+
+const CURL_ARG = { '-X': 'method', '--request': 'method', '-H': 'header', '--header': 'header', '-d': 'data', '--data': 'data', '--data-raw': 'raw',
+  '--data-binary': 'data', '--data-ascii': 'data', '--data-urlencode': 'urlencode', '--json': 'json', '-F': 'form', '--form': 'form', '--form-string': 'formstr',
+  '-u': 'user', '--user': 'user', '-b': 'cookie', '--cookie': 'cookie', '-A': 'agent', '--user-agent': 'agent', '-e': 'referer', '--referer': 'referer', '--url': 'url', '-T': 'upload', '--upload-file': 'upload' };
+// Options that take a value but don't change the request itself.
+const CURL_SKIP = new Set(['-o', '--output', '-m', '--max-time', '--connect-timeout', '-x', '--proxy', '--retry', '-w', '--write-out', '-c', '--cookie-jar', '-E', '--cert', '--key', '--cacert', '-r', '--range', '--resolve', '-y', '-Y', '--limit-rate', '-K', '--config', '--retry-delay', '--retry-max-time', '--max-redirs', '-D', '--dump-header', '--trace', '--trace-ascii', '--stderr', '-U', '--proxy-user', '--interface', '-C', '--continue-at']);
+const SHORT_WITH_VALUE = 'XHdFubAeTomxwcErKyYDUC';
+
+// parseCurl turns a curl command into {method, url, headers, body, form, user, insecure, notes}. Throws on bad input.
+export function parseCurl(text) {
+  const w = shellWords(text.trim());
+  if (!w.length || !/(^|[/\\])curl(\.exe)?$/i.test(w[0])) throw new Error('Paste a command that starts with curl.');
+  const r = { method: '', url: '', headers: [], data: [], form: [], user: '', get: false, head: false, insecure: false, json: false, notes: [] };
+  const header = (k, v) => r.headers.push([k, v]);
+  const set = (kind, v) => {
+    if (kind === 'method') r.method = v.toUpperCase();
+    else if (kind === 'header') {
+      const at = v.indexOf(':');
+      if (at > 0 && v.slice(at + 1).trim()) header(v.slice(0, at).trim(), v.slice(at + 1).trim());
+    } else if (kind === 'data' || kind === 'raw' || kind === 'json') {
+      if (kind !== 'raw' && v.startsWith('@')) r.notes.push(`The body is read from the file ${v.slice(1)}; paste its contents in place of ${v}.`);
+      r.data.push(kind === 'data' ? v.replace(/[\r\n]/g, '') : v);
+      if (kind === 'json') r.json = true;
+    } else if (kind === 'urlencode') {
+      const eq = v.indexOf('=');
+      r.data.push(eq < 0 ? encodeURIComponent(v) : v.slice(0, eq + 1) + encodeURIComponent(v.slice(eq + 1)));
+    } else if (kind === 'form' || kind === 'formstr') {
+      const eq = v.indexOf('=');
+      if (eq < 0) throw new Error(`-F needs name=value, got "${v}".`);
+      const val = v.slice(eq + 1);
+      const file = kind === 'form' && val.startsWith('@');
+      r.form.push({ name: v.slice(0, eq), value: file ? val.slice(1).split(';')[0] : val, file });
+    } else if (kind === 'user') r.user = v;
+    else if (kind === 'cookie') { if (v.includes('=')) header('Cookie', v); else r.notes.push(`-b ${v} reads cookies from a file, which was left out.`); }
+    else if (kind === 'agent') header('User-Agent', v);
+    else if (kind === 'referer') header('Referer', v);
+    else if (kind === 'url') r.url = v;
+    else if (kind === 'upload') { r.method ||= 'PUT'; r.notes.push(`-T uploads the file ${v}; put its contents in the body.`); }
+  };
+  const flag = (f) => {
+    if (f === '-G' || f === '--get') r.get = true;
+    else if (f === '-I' || f === '--head') r.head = true;
+    else if (f === '-k' || f === '--insecure') r.insecure = true;
+  };
+  for (let i = 1; i < w.length; i++) {
+    const a = w[i];
+    const take = () => { if (i + 1 >= w.length) throw new Error(`${a} needs a value after it.`); return w[++i]; };
+    if (a.startsWith('--')) {
+      if (CURL_ARG[a]) set(CURL_ARG[a], take());
+      else if (CURL_SKIP.has(a)) take();
+      else flag(a);
+    } else if (a.startsWith('-') && a.length > 1) {
+      for (let k = 1; k < a.length; k++) {
+        const f = '-' + a[k];
+        if (!SHORT_WITH_VALUE.includes(a[k])) { flag(f); continue; }
+        const v = a.slice(k + 1) || take();
+        if (CURL_ARG[f]) set(CURL_ARG[f], v);
+        break;
+      }
+    } else if (!r.url) r.url = a;
+  }
+  if (!r.url) throw new Error('No URL found in the command.');
+  let url = /^[a-z][a-z0-9+.-]*:\/\//i.test(r.url) ? r.url : 'http://' + r.url;
+  let body = r.data.length ? r.data.join(r.json ? '' : '&') : null;
+  if (r.get && body != null) { url += (url.includes('?') ? '&' : '?') + body; body = null; }
+  const has = (k) => r.headers.some(([h]) => h.toLowerCase() === k);
+  if (r.json) {
+    if (!has('content-type')) header('Content-Type', 'application/json');
+    if (!has('accept')) header('Accept', 'application/json');
+  } else if (body != null && !has('content-type')) header('Content-Type', 'application/x-www-form-urlencoded'); // curl -d sends this
+  const method = r.method || (r.head ? 'HEAD' : body != null || r.form.length ? 'POST' : 'GET');
+  return { method, url, headers: r.headers, body, form: r.form, user: r.user, insecure: r.insecure, notes: r.notes };
+}
+
+const jsonBody = (req) => {
+  if (req.body == null || !req.headers.some(([k, v]) => k.toLowerCase() === 'content-type' && /json/i.test(v))) return undefined;
+  const p = jsonParse(req.body);
+  return p.error ? undefined : p.value;
+};
+const q = (s) => JSON.stringify(s);
+const indentRest = (s, pad) => s.split('\n').join('\n' + pad);
+
+function toFetch(req) {
+  const out = [];
+  const opts = [];
+  const hs = req.headers.map(([k, v]) => `    ${q(k)}: ${q(v)}`);
+  if (req.user) hs.push(`    "Authorization": "Basic " + btoa(${q(req.user.includes(':') ? req.user : req.user + ':')})`);
+  if (req.method !== 'GET') opts.push(`  method: ${q(req.method)}`);
+  if (hs.length) opts.push(`  headers: {\n${hs.join(',\n')}\n  }`);
+  if (req.form.length) {
+    out.push('const form = new FormData();');
+    for (const f of req.form) out.push(f.file ? `form.append(${q(f.name)}, fileInput.files[0]); // the file ${f.value}, from an <input type="file">` : `form.append(${q(f.name)}, ${q(f.value)});`);
+    out.push('');
+    opts.push('  body: form');
+  } else if (req.body != null) {
+    const j = jsonBody(req);
+    opts.push(j !== undefined ? `  body: JSON.stringify(${indentRest(JSON.stringify(j, null, 2), '  ')})` : `  body: ${q(req.body)}`);
+  }
+  if (req.headers.some(([k]) => /^(cookie|user-agent|referer|host)$/i.test(k))) out.push('// Browsers drop Cookie, User-Agent, Referer and Host headers; they work in Node.js 18+.');
+  if (req.insecure) out.push('// -k (skip TLS certificate checks) has no fetch equivalent.');
+  out.push(`const res = await fetch(${q(req.url)}${opts.length ? `, {\n${opts.join(',\n')}\n}` : ''});`);
+  out.push('const text = await res.text();', 'console.log(res.status, text);');
+  return out.join('\n');
+}
+
+function py(v, pad = '') {
+  if (v === null) return 'None';
+  if (v === true) return 'True';
+  if (v === false) return 'False';
+  if (typeof v !== 'object') return JSON.stringify(v);
+  const inner = pad + '    ';
+  if (Array.isArray(v)) return v.length ? `[\n${v.map((x) => inner + py(x, inner)).join(',\n')},\n${pad}]` : '[]';
+  const e = Object.entries(v);
+  return e.length ? `{\n${e.map(([k, x]) => `${inner}${q(k)}: ${py(x, inner)}`).join(',\n')},\n${pad}}` : '{}';
+}
+function toPython(req) {
+  const out = ['import requests', '', `url = ${q(req.url)}`];
+  const args = ['url'];
+  if (req.headers.length) {
+    out.push('', 'headers = {', ...req.headers.map(([k, v]) => `    ${q(k)}: ${q(v)},`), '}');
+    args.push('headers=headers');
+  }
+  const j = jsonBody(req);
+  if (req.form.length) {
+    const files = req.form.filter((f) => f.file), fields = req.form.filter((f) => !f.file);
+    if (fields.length) { out.push('', 'data = {', ...fields.map((f) => `    ${q(f.name)}: ${q(f.value)},`), '}'); args.push('data=data'); }
+    if (files.length) { out.push('', 'files = {', ...files.map((f) => `    ${q(f.name)}: open(${q(f.value)}, "rb"),`), '}'); args.push('files=files'); }
+  } else if (j !== undefined) { out.push('', `json_data = ${py(j)}`); args.push('json=json_data'); }
+  else if (req.body != null) { out.push('', `data = ${q(req.body)}`); args.push('data=data'); }
+  if (req.user) { const [u, ...p] = req.user.split(':'); args.push(`auth=(${q(u)}, ${q(p.join(':'))})`); }
+  if (req.insecure) args.push('verify=False');
+  const m = req.method.toLowerCase();
+  const call = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'].includes(m) ? `requests.${m}(${args.join(', ')})` : `requests.request(${q(req.method)}, ${args.join(', ')})`;
+  out.push('', `response = ${call}`, 'print(response.status_code)', 'print(response.text)');
+  return out.join('\n');
+}
+
+function toGo(req) {
+  const imp = new Set(['fmt', 'io', 'net/http']);
+  const goStr = (s) => (!s.includes('`') && !s.includes('\r') ? '`' + s + '`' : q(s));
+  const body = [];
+  let reader = 'nil';
+  if (req.form.length) {
+    ['bytes', 'mime/multipart'].forEach((x) => imp.add(x));
+    body.push('\tvar buf bytes.Buffer', '\tmw := multipart.NewWriter(&buf)');
+    for (const f of req.form) {
+      if (!f.file) { body.push(`\tmw.WriteField(${q(f.name)}, ${q(f.value)})`); continue; }
+      ['os', 'path/filepath'].forEach((x) => imp.add(x));
+      body.push(`\tf, err := os.Open(${q(f.value)})`, '\tif err != nil {', '\t\tpanic(err)', '\t}',
+        `\tpart, _ := mw.CreateFormFile(${q(f.name)}, filepath.Base(${q(f.value)}))`, '\tio.Copy(part, f)', '\tf.Close()');
+    }
+    body.push('\tmw.Close()', '');
+    reader = '&buf';
+  } else if (req.body != null) {
+    imp.add('strings');
+    body.push(`\tbody := strings.NewReader(${goStr(req.body)})`, '');
+    reader = 'body';
+  }
+  body.push(`\treq, err := http.NewRequest(${q(req.method)}, ${q(req.url)}, ${reader})`, '\tif err != nil {', '\t\tpanic(err)', '\t}');
+  for (const [k, v] of req.headers) body.push(`\treq.Header.Set(${q(k)}, ${q(v)})`);
+  if (req.form.length) body.push('\treq.Header.Set("Content-Type", mw.FormDataContentType())');
+  if (req.user) { const [u, ...p] = req.user.split(':'); body.push(`\treq.SetBasicAuth(${q(u)}, ${q(p.join(':'))})`); }
+  let client = 'http.DefaultClient';
+  if (req.insecure) {
+    imp.add('crypto/tls');
+    body.push('', '\t// -k: skip TLS certificate checks. Only for testing.', '\tclient := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}');
+    client = 'client';
+  }
+  body.push('', `\tresp, err := ${client}.Do(req)`, '\tif err != nil {', '\t\tpanic(err)', '\t}', '\tdefer resp.Body.Close()', '',
+    '\tdata, err := io.ReadAll(resp.Body)', '\tif err != nil {', '\t\tpanic(err)', '\t}', '\tfmt.Println(resp.Status)', '\tfmt.Println(string(data))');
+  return ['package main', '', 'import (', ...[...imp].sort().map((x) => `\t"${x}"`), ')', '', 'func main() {', ...body, '}'].join('\n');
+}
+export const CURL_LANGS = { javascript: ['JavaScript fetch', toFetch], python: ['Python requests', toPython], go: ['Go net/http', toGo] };
+
+// ---- SQL formatter ----
+// ponytail: a token-based formatter for everyday queries; CREATE TABLE columns and CASE stay on one line.
+const SQL_KW = new Set(('select from where and or not in is null like ilike between exists as on using join inner left right full outer cross natural group by order having limit offset ' +
+  'union all intersect except distinct insert into values update set delete create table alter drop add column index view primary key foreign references default ' +
+  'case when then else end asc desc with recursive returning conflict do nothing over partition window rows range unbounded preceding following current row ' +
+  'true false if replace temporary temp unique check constraint cascade truncate fetch first next only top lateral filter within any some interval collate escape').split(' '));
+const SQL_FN = new Set('count sum avg min max coalesce nullif cast extract substring trim upper lower length round now date concat abs floor ceil row_number rank dense_rank lag lead first_value last_value string_agg array_agg json_agg greatest least to_char date_trunc ifnull isnull convert'.split(' '));
+const CLAUSES = ['SELECT DISTINCT', 'SELECT', 'FROM', 'WHERE', 'GROUP BY', 'ORDER BY', 'HAVING', 'LIMIT', 'OFFSET', 'VALUES', 'SET', 'UPDATE', 'DELETE FROM', 'INSERT INTO', 'WITH RECURSIVE', 'WITH', 'RETURNING', 'WINDOW', 'ON CONFLICT', 'FETCH FIRST', 'FETCH NEXT'];
+const BREAKERS = ['UNION ALL', 'UNION', 'INTERSECT', 'EXCEPT'];
+const JOINS = /^((NATURAL )?((LEFT|RIGHT|FULL)( OUTER)?|INNER|CROSS) )?JOIN$/;
+const SQL_TOKEN = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*'?|"(?:[^"]|"")*"?|`[^`]*`?|\d+(?:\.\d+)?(?:e[+-]?\d+)?|::|:\w+|[\w$#@]+|<>|<=|>=|!=|\|\||->>|->|[^\s\w]/gi;
+
+// sqlFormat lays SQL out one clause per line. opts: {indent: 2|4|'tab', kw: 'upper'|'lower'|'keep', minify}
+export function sqlFormat(text, { indent = 2, kw = 'upper', minify = false } = {}) {
+  const toks = text.match(SQL_TOKEN) || [];
+  const isWord = (t) => /^[a-z_][\w$#@]*$/i.test(t);
+  const isKw = (t) => isWord(t) && SQL_KW.has(t.toLowerCase());
+  const caseOf = (t) => (!isWord(t) || !(SQL_KW.has(t.toLowerCase()) || SQL_FN.has(t.toLowerCase())) ? t : kw === 'upper' ? t.toUpperCase() : kw === 'lower' ? t.toLowerCase() : t);
+  const pad = indent === 'tab' ? '\t' : ' '.repeat(+indent);
+  const lines = [];
+  let line = null, prev = '', prev2 = '';
+  const nl = (level) => { if (minify) return; if (line && line.text) lines.push(line); line = { level, text: '' }; };
+  const put = (t) => {
+    line ??= { level: 0, text: '' };
+    const tight = !line.text || /^[,;).\]]$|^::$/.test(t) || /^[(.[]$|^::$/.test(prev) ||
+      (t === '(' && isWord(prev) && (!SQL_KW.has(prev.toLowerCase()) || SQL_FN.has(prev.toLowerCase())) && !/^(INTO|TABLE|JOIN|EXISTS|USING|AS)$/i.test(prev2)) ||
+      (/^[-+]$/.test(prev) && /^([=<>!(,]|<>|<=|>=|!=)$|^(SELECT|WHERE|AND|OR|THEN|ELSE|WHEN|RETURN)$/i.test(prev2));
+    line.text += (tight ? '' : ' ') + t;
+    prev2 = prev; prev = t.split(' ').pop();
+  };
+  let stack = [{ base: 0, depth: 0 }], between = false;
+  const top = () => stack[stack.length - 1];
+  const peekWords = (i, n) => { const out = []; for (let j = i; j < toks.length && out.length < n; j++) { if (/^(--|\/\*)/.test(toks[j])) continue; if (!isWord(toks[j])) break; out.push(toks[j].toUpperCase()); } return out; };
+  const nextSig = (i) => { for (let j = i; j < toks.length; j++) if (!/^(--|\/\*)/.test(toks[j])) return toks[j].toUpperCase(); return ''; };
+  for (let i = 0; i < toks.length; i++) {
+    let t = toks[i];
+    const f = top();
+    if (t.startsWith('--')) { if (minify) put(`/* ${t.slice(2).trim()} */`); else { put(t); nl(f.base + 1); } continue; }
+    if (t.startsWith('/*')) { put(t); continue; }
+    if (isWord(t) && f.depth === 0) {
+      const ws = peekWords(i, 4);
+      let hit = '';
+      for (let n = Math.min(4, ws.length); n > 0 && !hit; n--) { const p = ws.slice(0, n).join(' '); if (CLAUSES.includes(p) || BREAKERS.includes(p) || JOINS.test(p)) hit = p; }
+      if (hit) {
+        const n = hit.split(' ').length;
+        const words = toks.slice(i, i + 50).filter((x) => isWord(x)).slice(0, n).map(caseOf).join(' ');
+        let k = i, seen = 0;
+        while (seen < n) { if (isWord(toks[k])) seen++; k++; }
+        i = k - 1;
+        if (JOINS.test(hit)) { nl(f.base + 1); put(words); }
+        else if (BREAKERS.includes(hit)) { nl(f.base); put(words); nl(f.base); }
+        else { nl(f.base); put(words); nl(f.base + 1); }
+        between = false;
+        continue;
+      }
+      const u = t.toUpperCase();
+      if ((u === 'AND' || u === 'OR') && !between) { nl(f.base + 1); put(caseOf(t)); continue; }
+      if (u === 'AND') between = false;
+      if (u === 'BETWEEN') between = true;
+    }
+    if (t === '(') {
+      if (/^(SELECT|WITH)$/.test(nextSig(i + 1))) { put('('); stack.push({ base: f.base + 2, depth: 0 }); continue; }
+      f.depth++; put('('); continue;
+    }
+    if (t === ')') {
+      if (f.depth > 0) { f.depth--; put(')'); continue; }
+      if (stack.length > 1) { stack.pop(); nl(top().base + 1); put(')'); continue; }
+      put(')'); continue;
+    }
+    if (t === ',' && f.depth === 0) { put(','); nl(f.base + 1); continue; }
+    if (t === ';') { put(';'); stack = [{ base: 0, depth: 0 }]; if (!minify) { nl(0); lines.push({ level: 0, text: '' }); } continue; }
+    put(caseOf(t));
+  }
+  if (line && line.text) lines.push(line);
+  if (minify) return lines.map((l) => l.text).join(' ').trim();
+  while (lines.length && !lines[lines.length - 1].text) lines.pop();
+  return lines.map((l) => (l.text ? pad.repeat(l.level) + l.text : '')).join('\n');
+}
+
+// ---- paste detection (home page) ----
+// detectPaste guesses which tool fits a pasted text. Returns {slug, name, what, state} or null.
+export function detectPaste(text) {
+  const s = text.trim();
+  if (!s || s.length > 2_000_000) return null;
+  const hit = (slug, name, what, state) => ({ slug, name, what, state });
+  if (/^curl\s/i.test(s)) return hit('curl', 'cURL to Code', 'a cURL command', { text: s });
+  if (/^(Bearer\s+)?eyJ[\w-]*\.eyJ[\w-]*\.[\w-]*$/.test(s)) return hit('jwt', 'JWT Decoder', 'a JWT', { text: s });
+  if (/^[{[]/.test(s) && !jsonParse(s).error) return hit('json', 'JSON Formatter', 'JSON', { text: s });
+  if (/^(select|insert|update|delete|with|create|alter)\s/i.test(s)) return hit('sql', 'SQL Formatter', 'SQL', { text: s });
+  if (/^\d{10}(\d{3})?$/.test(s)) return hit('timestamp', 'Timestamp Converter', 'a Unix timestamp', { text: s });
+  if (uuidInfo(s)) return hit('uuid', 'UUID Generator', 'a UUID', { check: s });
+  if (/^https?:\/\/\S+$/.test(s) && /%[0-9a-f]{2}/i.test(s)) return hit('url', 'URL Encoder', 'an encoded URL', { text: s, mode: 'decode' });
+  if (/^(@(yearly|annually|monthly|weekly|daily|midnight|hourly)|[\d*,/-]+( [\d*,/A-Za-z-]+){4})$/.test(s)) {
+    try { cronParse(s); return hit('cron', 'Cron Explainer', 'a cron schedule', { text: s }); } catch { /* not cron */ }
+  }
+  return null;
+}
+// openTool saves text into a tool's per-tab state and opens it (each tool reads 'devshire-tool-<slug>').
+export function openTool(slug, state) {
+  const key = 'devshire-tool-' + slug;
+  try {
+    let old = {};
+    try { old = JSON.parse(sessionStorage.getItem(key)) || {}; } catch { /* bad or missing state */ }
+    sessionStorage.setItem(key, JSON.stringify({ ...old, ...state }));
+  } catch { /* storage blocked: the tool opens empty */ }
+  location.href = '/tools/' + slug;
+}

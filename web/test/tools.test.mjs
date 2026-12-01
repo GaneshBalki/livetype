@@ -123,3 +123,53 @@ assert.equal(v.delim, ';');
 assert.deepEqual(JSON.parse(v.out), [{ id: 1, zip: '007', ok: true, big: '12345678901234567890', name: 'A', 'name 2': '', 'column 7': '' }, { id: 2, zip: 1.5, ok: false, big: 3, name: 'B', 'name 2': 'C', 'column 7': 'extra' }]);
 assert.deepEqual(JSON.parse(csvToJson('a\n1', { types: false }).out), [{ a: '1' }]);
 console.log('tools 4.8 ok');
+
+// 4.9: cURL, SQL, paste detection
+{
+  const { shellWords, parseCurl, CURL_LANGS, sqlFormat, detectPaste } = await import('../js/toolcore.js');
+  assert.deepEqual(shellWords(`a 'b c' "d \\"e\\" $x" $'f\\ng\\x41' h\\ i \\\n j`), ['a', 'b c', 'd "e" $x', 'f\ngA', 'h i', 'j']);
+  assert.throws(() => shellWords("a 'b"), /never closed/);
+  let r = parseCurl(`curl -sSL -XPOST 'example.com/a' -H 'X-A: 1' -H 'Empty;' -d a=1 --data-urlencode 'b=x y' -u bob:p:w -k`);
+  assert.equal(r.url, 'http://example.com/a');
+  assert.equal(r.method, 'POST');
+  assert.equal(r.body, 'a=1&b=x%20y');
+  assert.deepEqual(r.headers, [['X-A', '1'], ['Content-Type', 'application/x-www-form-urlencoded']]);
+  assert.equal(r.user, 'bob:p:w');
+  assert.ok(r.insecure);
+  r = parseCurl('curl -G https://x.io/s?q=1 -d page=2');
+  assert.equal(r.url, 'https://x.io/s?q=1&page=2');
+  assert.equal(r.method, 'GET');
+  assert.equal(r.body, null);
+  r = parseCurl(`curl https://x.io --json '{"a":true}'`);
+  assert.equal(r.method, 'POST');
+  assert.match(CURL_LANGS.python[1](r), /json_data = \{\n {4}"a": True,\n\}/);
+  assert.match(CURL_LANGS.javascript[1](r), /body: JSON\.stringify\(\{/);
+  assert.match(CURL_LANGS.go[1](r), /strings\.NewReader\(`\{"a":true\}`\)/);
+  assert.match(CURL_LANGS.python[1](parseCurl('curl -u bob:p:w https://x.io')), /auth=\("bob", "p:w"\)/);
+  assert.match(CURL_LANGS.python[1](parseCurl('curl -X PURGE https://x.io')), /requests\.request\("PURGE", url\)/);
+  assert.throws(() => parseCurl('wget x'), /starts with curl/);
+  assert.throws(() => parseCurl('curl -H'), /needs a value/);
+  assert.throws(() => parseCurl('curl -s'), /No URL/);
+  assert.match(parseCurl('curl x.io -d @body.json').notes[0], /body\.json/);
+
+  assert.equal(sqlFormat("select a, count(*) from t where x = 'a, b' and y between 1 and 2 group by a"),
+    "SELECT\n  a,\n  COUNT(*)\nFROM\n  t\nWHERE\n  x = 'a, b'\n  AND y BETWEEN 1 AND 2\nGROUP BY\n  a");
+  assert.equal(sqlFormat('select * from a where id in (select id from b)'), 'SELECT\n  *\nFROM\n  a\nWHERE\n  id IN (\n    SELECT\n      id\n    FROM\n      b\n  )');
+  assert.equal(sqlFormat('SELECT a FROM t LEFT OUTER JOIN u ON u.id = t.id', { kw: 'lower', indent: 4 }), 'select\n    a\nfrom\n    t\n    left outer join u on u.id = t.id');
+  assert.equal(sqlFormat('select a,\n  b -- note\nfrom t', { minify: true }), 'SELECT a, b /* note */ FROM t');
+  assert.equal(sqlFormat('insert into t (a, b) values (1, -2)'), 'INSERT INTO\n  t (a, b)\nVALUES\n  (1, -2)');
+  assert.equal(sqlFormat('select x::int, :id from "Select"'), 'SELECT\n  x::int,\n  :id\nFROM\n  "Select"');
+
+  const slug = (t) => detectPaste(t)?.slug ?? null;
+  assert.equal(slug('curl https://x.io'), 'curl');
+  assert.equal(slug('Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig'), 'jwt');
+  assert.equal(slug(' {"a": [1]} '), 'json');
+  assert.equal(slug('{not json'), null);
+  assert.equal(slug('SELECT 1'), 'sql');
+  assert.equal(slug('1764253800000'), 'timestamp');
+  assert.equal(slug('12345'), null);
+  assert.equal(slug('0 9 * * 1-5'), 'cron');
+  assert.equal(slug('https://x.io/?q=a%20b'), 'url');
+  assert.equal(slug('just some words'), null);
+  console.log('tools 4.9 ok');
+}

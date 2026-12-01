@@ -3,7 +3,7 @@
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile } from './common.js';
 import { codeView, paint, codeHtml } from './code.js';
-import { jsonFormat, jsonParse, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo } from './toolcore.js';
+import { jsonFormat, jsonParse, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -59,6 +59,8 @@ function check(label, on, onChange) {
 const copyBtn = (get) => button('Copy', () => { const t = get(); if (t) copy(t); else toast('Nothing to copy yet.'); }, 'ghost sm');
 const bar = (...kids) => h('div', 'diff-bar tl-bar', ...kids);
 const grow = () => h('span', 'tl-grow');
+// toJson: a button that opens get()'s text in the JSON Formatter (a hand-off through sessionStorage).
+const toJson = (get) => button('Open in JSON Formatter', () => { const t = get(); if (t) openTool('json', { text: t }); });
 
 // out: a read-only result area. JSON gets colours; errors are shown in red.
 function out(lang) {
@@ -270,20 +272,82 @@ const TOOLS = {
     run();
   },
 
+  curl() {
+    const s = { text: '', lang: 'javascript', ...saved };
+    const input = area('Paste a curl command, e.g. from Chrome DevTools: Network → right-click → Copy as cURL (bash)', 8);
+    input.value = s.text;
+    const slot = h('div');
+    const notes = h('div');
+    const outs = {};
+    const view = () => (outs[s.lang] ??= out(s.lang));
+    const codeBox = box('', slot, copyBtn(() => view().text));
+    const run = () => {
+      s.text = input.value; save(s);
+      codeBox.querySelector('.tl-box-title').textContent = CURL_LANGS[s.lang][0];
+      const o = view();
+      slot.replaceChildren(o.el);
+      notes.replaceChildren();
+      if (!s.text.trim()) return o.empty('Code appears here.');
+      let req;
+      try { req = parseCurl(s.text); } catch (e) { return o.error(e.message); }
+      o.set(CURL_LANGS[s.lang][1](req));
+      for (const n of req.notes) notes.append(h('p', 'tl-note', n));
+    };
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(seg(Object.entries(CURL_LANGS).map(([k, [name]]) => [k, name.split(' ')[0]]), s.lang, (v) => { s.lang = v; run(); }, 'Language'), grow(),
+        button('Example', () => { input.value = EXAMPLE_CURL; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      box('cURL command', input), notes, codeBox,
+    );
+    run();
+  },
+
+  sql() {
+    const s = { text: '', kw: 'upper', indent: '2', minify: false, ...saved };
+    const input = area('Paste SQL here', 12);
+    input.value = s.text;
+    const o = out('sql');
+    const run = () => {
+      s.text = input.value; save(s);
+      if (!s.text.trim()) return o.empty('Formatted SQL appears here.');
+      o.set(sqlFormat(s.text, { kw: s.kw, indent: s.indent === 'tab' ? 'tab' : +s.indent, minify: s.minify }));
+    };
+    const pick = (label, list, key) => {
+      const el = h('select');
+      for (const [v, t] of list) el.append(new Option(t, v));
+      el.value = s[key];
+      el.addEventListener('change', () => { s[key] = el.value; run(); });
+      return h('label', 'opt', label + ' ', el);
+    };
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(seg([[false, 'Format'], [true, 'Minify']], s.minify, (v) => { s.minify = v; run(); }, 'Output style'),
+        pick('Keywords', [['upper', 'UPPER'], ['lower', 'lower'], ['keep', 'As typed']], 'kw'),
+        pick('Indent', [['2', '2 spaces'], ['4', '4 spaces'], ['tab', 'Tabs']], 'indent'), grow(),
+        button('Example', () => { input.value = EXAMPLE_SQL; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
+        shareBtn('sql', () => o.text || input.value)),
+      h('div', 'tl-two', box('Input', input), box('Formatted', o.el, copyBtn(() => o.text))),
+    );
+    run();
+  },
+
   base64() {
     const s = { text: '', mode: 'encode', urlSafe: false, ...saved };
     const input = area('Type or paste text', 10);
     input.value = s.text;
     const o = out();
     const inBox = box('', input);
-    const outBox = box('', o.el, copyBtn(() => o.text));
+    const asJson = toJson(() => o.text);
+    const outBox = box('', o.el, asJson, copyBtn(() => o.text));
     const run = () => {
       s.text = input.value; save(s);
+      asJson.hidden = true;
       inBox.querySelector('.tl-box-title').textContent = s.mode === 'encode' ? 'Text' : 'Base64';
       outBox.querySelector('.tl-box-title').textContent = s.mode === 'encode' ? 'Base64' : 'Text';
       input.placeholder = s.mode === 'encode' ? 'Type or paste text to encode' : 'Paste Base64 to decode';
       if (!s.text) return o.empty(s.mode === 'encode' ? 'Base64 appears here.' : 'Decoded text appears here.');
-      try { o.set(s.mode === 'encode' ? b64encode(s.text, s.urlSafe) : b64decode(s.text)); } catch (e) { o.error(e.message); }
+      try { o.set(s.mode === 'encode' ? b64encode(s.text, s.urlSafe) : b64decode(s.text)); } catch (e) { return o.error(e.message); }
+      asJson.hidden = !(s.mode === 'decode' && /^\s*[{[]/.test(o.text) && !jsonParse(o.text).error);
     };
     const modeSeg = seg([['encode', 'Encode'], ['decode', 'Decode']], s.mode, (v) => { s.mode = v; run(); }, 'Mode');
     input.addEventListener('input', debounce(run));
@@ -365,7 +429,7 @@ const TOOLS = {
       bar(button('Example', () => { input.value = EXAMPLE_JWT; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }), grow(),
         shareBtn('json', () => (pay.text ? `// header\n${head.text}\n\n// payload\n${pay.text}` : ''))),
       box('Token', input), msg,
-      h('div', 'tl-two', box('Header', head.el, copyBtn(() => head.text)), box('Payload', pay.el, copyBtn(() => pay.text))), claims,
+      h('div', 'tl-two', box('Header', head.el, copyBtn(() => head.text)), box('Payload', pay.el, toJson(() => pay.text), copyBtn(() => pay.text))), claims,
     );
     run();
   },
@@ -567,6 +631,8 @@ const EXAMPLE_JSON_B = '{"order":{"placed":"2026-11-27T10:15:00Z","id":"A-1042",
 const EXAMPLE_ROWS = '[{"id":1,"name":"Asha","city":"Pune","team":{"name":"Web","lead":true}},{"id":2,"name":"Ravi, K","city":"Delhi","team":{"name":"Data","lead":false}},{"id":3,"name":"Meera","city":"Chennai","tags":["new","remote"]}]';
 const EXAMPLE_CSV = 'id,name,city,joined\n1,Asha,Pune,2024-03-01\n2,"Ravi, K",Delhi,2025-07-15\n3,Meera,Chennai,2026-01-10\n';
 const EXAMPLE_MD = '# Release notes\n\nVersion **4.5** adds six tools. See [all tools](https://devshire.in/tools).\n\n- [x] Regex tester\n- [x] Markdown preview\n- [ ] Something next\n\n| Tool | Runs in |\n|---|---|\n| Hash | your browser |\n\n> Nothing is uploaded.\n\n```js\nconst id = crypto.randomUUID();\n```\n';
+const EXAMPLE_CURL = "curl 'https://api.example.com/v1/orders?limit=10' \\\n  -H 'Authorization: Bearer YOUR_TOKEN' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\"sku\":\"TEA-01\",\"qty\":2,\"gift\":false}'";
+const EXAMPLE_SQL = "select o.id, c.name, sum(i.qty * i.price) as total from orders o join customers c on c.id = o.customer_id left join items i on i.order_id = o.id where o.placed_at >= '2026-01-01' and (o.status = 'paid' or o.status = 'shipped') group by o.id, c.name having sum(i.qty * i.price) > 500 order by total desc limit 20;";
 const EXAMPLE_JWT = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzQyIiwibmFtZSI6IkFzaGEiLCJyb2xlIjoiZWRpdG9yIiwiaWF0IjoxNzY0MjI0MDAwLCJleHAiOjE3NjQyMjc2MDB9.2kBmmLd6Gx8h8cB7cxJ2yr6t3rM1XYk8q1Yx2n8Jt0Q';
 
 // ready shows the guide (hidden by CSS until now), even if a tool fails to draw.
