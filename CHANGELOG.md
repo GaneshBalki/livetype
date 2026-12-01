@@ -4,6 +4,29 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.7.0] - 2026-12-01
+
+### Added
+
+- Press ⌘K (Ctrl+K on Windows) on the home, diff or any tool page to jump to a tool. A search button in the top bar opens it too.
+- Home page tool cards show their group: Data, Encode or Text.
+
+### Changed
+
+- The guide under each tool is easier to read: "What it does" and "How to use it" sit side by side on wide screens, steps are numbered, and each question has its own row.
+
+## [4.6.1] - 2026-11-30
+
+### Changed
+
+- Diff checker: each input is now a card with a header bar showing its name, file name, and line and character count, and a green ring while you type in it.
+- Diff checker: the main controls sit in one panel, with Share link and Save PDF next to Copy diff and Discuss live.
+- The selected Split or Unified view stands out more clearly.
+- Tool pages no longer flash the guide text for a moment before the tool appears.
+- Text boxes on tool pages now have labels for screen readers.
+- Shorter page titles and home page description, so Google shows them in full.
+- The line and character counts above the diff boxes no longer shift while you type.
+
 ## [4.6.0] - 2026-11-30
 
 ### Added
@@ -320,6 +343,8 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.7.0]: https://github.com/GaneshBalki/livetype/compare/v4.6.1...v4.7.0
+[4.6.1]: https://github.com/GaneshBalki/livetype/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/GaneshBalki/livetype/compare/v4.5.1...v4.6.0
 [4.5.1]: https://github.com/GaneshBalki/livetype/compare/v4.5.0...v4.5.1
 [4.5.0]: https://github.com/GaneshBalki/livetype/compare/v4.4.0...v4.5.0

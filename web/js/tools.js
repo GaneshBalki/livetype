@@ -31,6 +31,7 @@ function box(title, body, ...right) {
 function area(placeholder, rows = 10) {
   const t = h('textarea', 'tl-input');
   t.placeholder = placeholder;
+  t.setAttribute('aria-label', placeholder);
   t.rows = rows;
   t.spellcheck = false;
   t.setAttribute('autocapitalize', 'off');
@@ -415,7 +416,7 @@ const TOOLS = {
       });
       o.set(list.join('\n'));
     };
-    const chk = h('input', 'tl-field tl-mono'); chk.value = s.check; chk.placeholder = 'Paste a UUID to inspect'; chk.spellcheck = false;
+    const chk = h('input', 'tl-field tl-mono'); chk.value = s.check; chk.placeholder = 'Paste a UUID to inspect'; chk.setAttribute('aria-label', chk.placeholder); chk.spellcheck = false;
     const info = h('div');
     const inspect = () => {
       s.check = chk.value; save(s);
@@ -445,7 +446,12 @@ const EXAMPLE_JSON = '{"order":{"id":"A-1042","placed":"2026-11-27T10:15:00Z","i
 const EXAMPLE_MD = '# Release notes\n\nVersion **4.5** adds six tools. See [all tools](https://devshire.in/tools).\n\n- [x] Regex tester\n- [x] Markdown preview\n- [ ] Something next\n\n| Tool | Runs in |\n|---|---|\n| Hash | your browser |\n\n> Nothing is uploaded.\n\n```js\nconst id = crypto.randomUUID();\n```\n';
 const EXAMPLE_JWT = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzQyIiwibmFtZSI6IkFzaGEiLCJyb2xlIjoiZWRpdG9yIiwiaWF0IjoxNzY0MjI0MDAwLCJleHAiOjE3NjQyMjc2MDB9.2kBmmLd6Gx8h8cB7cxJ2yr6t3rM1XYk8q1Yx2n8Jt0Q';
 
-if (TOOLS[id]) {
-  root.replaceChildren();
-  TOOLS[id]();
+// ready shows the guide (hidden by CSS until now), even if a tool fails to draw.
+try {
+  if (TOOLS[id]) {
+    root.replaceChildren();
+    TOOLS[id]();
+  }
+} finally {
+  root.dataset.ready = '';
 }

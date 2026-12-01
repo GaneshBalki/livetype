@@ -96,7 +96,7 @@ var tools = []*tool{
 			{"No MD5:", "MD5 is broken and browsers don't include it; use SHA-256."},
 		}},
 	{Slug: "regex", Name: "Regex Tester", Group: "Text", Icon: "M17 3v10M12.7 5.5l8.6 5M12.7 10.5l8.6-5M4 21a2 2 0 1 0 0-.01",
-		Title: "Regex Tester – Test JavaScript Regular Expressions Online | DevShire",
+		Title: "Regex Tester – Test Regular Expressions Online | DevShire",
 		Desc:  "Test regular expressions live: matches highlighted in your text, every capture group listed, and a replace preview. Runs in your browser.",
 		Blurb: "Highlight matches, see capture groups and preview a replace.",
 		Help: []help{

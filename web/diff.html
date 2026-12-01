@@ -44,11 +44,11 @@
 
   <div class="diff-inputs">
     <section class="diff-side">
-      <div class="diff-side-head"><label for="left">Original</label><span class="d-file muted small"></span><button type="button" id="open-left" class="d-open" data-tip="Open a file from your computer" aria-label="Open a file from your computer"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></button><input type="file" id="open-left-file" hidden></div>
+      <div class="diff-side-head"><label for="left">Original</label><span class="d-file muted small"></span><span class="d-count muted small"></span><button type="button" id="open-left" class="d-open" data-tip="Open a file from your computer" aria-label="Open a file from your computer"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></button><input type="file" id="open-left-file" hidden></div>
       <textarea id="left" class="diff-input" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" placeholder="Paste the original text, or drop a file here"></textarea>
     </section>
     <section class="diff-side">
-      <div class="diff-side-head"><label for="right">Changed</label><span class="d-file muted small"></span><button type="button" id="open-right" class="d-open" data-tip="Open a file from your computer" aria-label="Open a file from your computer"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></button><input type="file" id="open-right-file" hidden></div>
+      <div class="diff-side-head"><label for="right">Changed</label><span class="d-file muted small"></span><span class="d-count muted small"></span><button type="button" id="open-right" class="d-open" data-tip="Open a file from your computer" aria-label="Open a file from your computer"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></button><input type="file" id="open-right-file" hidden></div>
       <textarea id="right" class="diff-input" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" placeholder="Paste the changed text, or drop a file here"></textarea>
     </section>
   </div>
@@ -65,6 +65,8 @@
       <button type="button" id="prev" class="sm" title="Previous change (Alt+↑)" aria-label="Previous change">↑</button>
       <button type="button" id="next" class="sm" title="Next change (Alt+↓)" aria-label="Next change">↓</button>
       <button type="button" id="copy-patch" class="sm" title="Copy as a unified diff (patch)">Copy diff</button>
+      <button type="button" id="share" class="sm" title="Copy a link that holds both texts. Nothing is stored on our server.">Share link</button>
+      <button type="button" id="pdf" class="sm" title="Print or save as PDF">Save PDF</button>
       <button type="button" id="discuss" class="primary sm" title="Start a live DevShire session with this diff">Discuss live</button>
     </span>
   </div>
@@ -75,10 +77,6 @@
     <label class="opt opt-ignore">Ignore text <input id="ignore" type="text" spellcheck="false" autocomplete="off" placeholder="dates, IDs, or a regex"></label>
     <label class="check"><input type="checkbox" id="wrap" checked> Wrap lines</label>
     <label class="check"><input type="checkbox" id="fold" checked> Fold unchanged</label>
-    <span class="diff-actions">
-      <button type="button" id="share" class="ghost sm" title="Copy a link that holds both texts. Nothing is stored on our server.">Share link</button>
-      <button type="button" id="pdf" class="ghost sm" title="Print or save as PDF">Save PDF</button>
-    </span>
   </div>
 
 
