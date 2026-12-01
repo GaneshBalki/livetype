@@ -1145,3 +1145,11 @@ button.end-session:hover { background: var(--danger-soft); }
 .qs-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-radius: var(--radius-sm); color: var(--fg); text-decoration: none; }
 .qs-item[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
 .qs-none { margin: 12px; }
+
+/* 4.8: JSON Compare and Cron Explainer */
+.jc-added .tl-row-label { color: var(--live); font-weight: 600; }
+.jc-removed .tl-row-label { color: var(--danger); font-weight: 600; }
+.jc-changed .tl-row-label { color: var(--accent); font-weight: 600; }
+.jc-val { display: block; margin-top: 2px; font: 13px/1.5 var(--mono); color: var(--muted); word-break: break-all; }
+.tl-same { margin: 0; padding: 12px 14px; font-size: 14px; color: var(--live); }
+.tl-cron-text { margin: 4px 0 16px; font-size: 20px; font-weight: 600; line-height: 1.4; }

@@ -1,9 +1,9 @@
 // /tools/{slug}: builds the tool named by #tool[data-tool]. Logic lives in
 // toolcore.js; this file is only the UI. Nothing is sent to the server except
 // "Share live", which starts a normal session.
-import { $, toast, copy } from './common.js';
+import { $, toast, copy, save as saveFile } from './common.js';
 import { codeView, paint, codeHtml } from './code.js';
-import { jsonFormat, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo } from './toolcore.js';
+import { jsonFormat, jsonParse, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -146,6 +146,126 @@ const TOOLS = {
         button('Example', () => { input.value = EXAMPLE_JSON; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); }),
         shareBtn('json', () => o.text || input.value)),
       h('div', 'tl-two', box('Input', input), box('Output', o.el, stat, copyBtn(() => o.text))),
+    );
+    run();
+  },
+
+  'json-compare'() {
+    const s = { a: '', b: '', ...saved };
+    const ia = area('Paste the original JSON', 12), ib = area('Paste the changed JSON', 12);
+    ia.value = s.a; ib.value = s.b;
+    const stat = h('span', 'muted small tl-stat');
+    const res = h('div', 'tl-rows');
+    let report = '';
+    const short = (v) => { const t = JSON.stringify(v); return t.length > 120 ? t.slice(0, 117) + '…' : t; };
+    const val = (d) => (d.op === 'changed' ? `${short(d.from)} → ${short(d.to)}` : short(d.op === 'added' ? d.to : d.from));
+    const say = (cls, msg, st = '', stCls = 'muted') => { report = ''; res.replaceChildren(h('p', cls, msg)); stat.textContent = st; stat.className = `small tl-stat ${stCls}`; };
+    const run = () => {
+      s.a = ia.value; s.b = ib.value; save(s);
+      if (!s.a.trim() || !s.b.trim()) return say('muted tl-empty', 'Paste JSON on both sides to see what changed.');
+      const pa = jsonParse(s.a), pb = jsonParse(s.b);
+      for (const [p, name] of [[pa, 'Original'], [pb, 'Changed']]) {
+        if (p.error) return say('tl-err', `${name}: ${p.line ? `line ${p.line}, column ${p.col}: ` : ''}${p.error}`, 'Invalid', 'bad');
+      }
+      const d = jsonDiff(pa.value, pb.value);
+      if (!d.length) return say('tl-same', 'No differences. Both documents hold the same data.', 'Same data', 'ok');
+      const n = (op) => d.filter((x) => x.op === op).length;
+      stat.textContent = `${n('added')} added · ${n('removed')} removed · ${n('changed')} changed${d.length >= 1000 ? ' (first 1,000)' : ''}`;
+      stat.className = 'small tl-stat';
+      report = d.map((x) => `${x.op.padEnd(8)} ${x.path}: ${val(x)}`).join('\n');
+      res.replaceChildren(...d.map((x) => h('div', `tl-row jc-${x.op}`, h('span', 'tl-row-label', x.op[0].toUpperCase() + x.op.slice(1)),
+        h('span', 'tl-row-val', h('code', '', x.path), h('span', 'jc-val', val(x))), button('Copy path', () => copy(x.path), 'ghost sm tl-row-copy'))));
+    };
+    for (const t of [ia, ib]) t.addEventListener('input', debounce(run, 250));
+    const format = () => { for (const t of [ia, ib]) { const r = jsonFormat(t.value); if (r.out) t.value = r.out; } run(); };
+    root.append(
+      bar(button('Example', () => { ia.value = EXAMPLE_JSON; ib.value = EXAMPLE_JSON_B; format(); }), button('Format both', format),
+        button('⇄ Swap', () => { [ia.value, ib.value] = [ib.value, ia.value]; run(); }), grow(),
+        button('Clear', () => { ia.value = ib.value = ''; run(); ia.focus(); })),
+      h('div', 'tl-two', box('Original', ia), box('Changed', ib)),
+      box('Differences', res, stat, copyBtn(() => report)),
+    );
+    run();
+  },
+
+  'json-csv'() {
+    const s = { text: '', mode: 'json', delim: 'auto', types: true, ...saved };
+    const input = area('', 14); input.value = s.text;
+    const oc = out(), oj = out('json');
+    const slot = h('div');
+    const stat = h('span', 'muted small tl-stat');
+    const inBox = box('', input), outBox = box('', slot, stat, copyBtn(() => cur().text),
+      button('Download', () => { const t = cur().text; if (!t) return toast('Nothing to download yet.'); const csv = s.mode === 'json'; saveFile(new Blob([csv ? '﻿' + t : t], { type: csv ? 'text/csv' : 'application/json' }), csv ? 'data.csv' : 'data.json'); }));
+    const cur = () => (s.mode === 'json' ? oc : oj);
+    const names = { ',': 'comma', ';': 'semicolon', '\t': 'tab', '|': 'pipe' };
+    const sep = h('select');
+    for (const [v, t] of [['auto', 'Detect'], [',', 'Comma'], [';', 'Semicolon'], ['\t', 'Tab'], ['|', 'Pipe']]) sep.append(new Option(t, v));
+    sep.value = s.delim;
+    sep.addEventListener('change', () => { s.delim = sep.value; run(); });
+    const typesChk = check('Numbers and true/false as JSON types', s.types, (v) => { s.types = v; run(); });
+    const run = () => {
+      s.text = input.value; save(s);
+      const csv = s.mode === 'json';
+      inBox.querySelector('.tl-box-title').textContent = csv ? 'JSON' : 'CSV';
+      outBox.querySelector('.tl-box-title').textContent = csv ? 'CSV' : 'JSON';
+      input.placeholder = csv ? 'Paste a JSON array of objects' : 'Paste CSV with a header row';
+      input.setAttribute('aria-label', input.placeholder);
+      sep.options[0].text = csv ? 'Comma' : 'Detect';
+      typesChk.hidden = csv;
+      slot.replaceChildren(cur().el);
+      stat.textContent = ''; stat.className = 'muted small tl-stat';
+      if (!s.text.trim()) return cur().empty(csv ? 'CSV appears here.' : 'JSON appears here.');
+      const r = csv ? jsonToCsv(s.text, s.delim === 'auto' ? ',' : s.delim) : csvToJson(s.text, { delim: s.delim === 'auto' ? undefined : s.delim, types: s.types });
+      if (r.error) { stat.textContent = 'Invalid'; stat.className = 'small tl-stat bad'; return cur().error(r.line ? `Line ${r.line}, column ${r.col}: ${r.error}` : r.error); }
+      stat.textContent = `${r.rows.toLocaleString()} row${r.rows === 1 ? '' : 's'} · ${r.cols} column${r.cols === 1 ? '' : 's'}${r.from ? ` · from "${r.from}"` : ''}${r.delim ? ` · ${names[r.delim]}-separated` : ''}`;
+      cur().set(r.out);
+    };
+    const modeSeg = seg([['json', 'JSON → CSV'], ['csv', 'CSV → JSON']], s.mode, (v) => { s.mode = v; run(); }, 'Direction');
+    input.addEventListener('input', debounce(run, 200));
+    root.append(
+      bar(modeSeg, h('label', 'opt', 'Separator ', sep), typesChk, grow(),
+        button('Example', () => { input.value = s.mode === 'json' ? jsonFormat(EXAMPLE_ROWS).out : EXAMPLE_CSV; run(); }),
+        button('⇄ Swap', () => { if (!cur().text) return; input.value = cur().text; modeSeg.children[s.mode === 'json' ? 1 : 0].click(); }),
+        button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, outBox),
+    );
+    run();
+  },
+
+  cron() {
+    const s = { text: '*/15 9-17 * * 1-5', utc: false, ...saved };
+    const input = h('input', 'tl-field tl-mono');
+    input.value = s.text; input.spellcheck = false; input.placeholder = 'e.g. 0 9 * * 1-5';
+    input.setAttribute('autocapitalize', 'off'); input.setAttribute('autocomplete', 'off');
+    const pick = h('select');
+    pick.setAttribute('aria-label', 'Common schedules');
+    for (const [v, t] of [['', 'Common schedules…'], ['*/5 * * * *', 'Every 5 minutes'], ['0 * * * *', 'Every hour'], ['0 0 * * *', 'Every day at midnight'],
+      ['0 9 * * 1-5', 'Weekdays at 09:00'], ['0 0 * * 0', 'Every Sunday'], ['0 0 1 * *', 'First day of the month'], ['0 0 1 1 *', 'Once a year']]) pick.append(new Option(t, v));
+    pick.addEventListener('change', () => { if (pick.value) { input.value = pick.value; pick.value = ''; run(); } });
+    const res = h('div');
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const run = () => {
+      s.text = input.value; save(s);
+      if (!s.text.trim()) return res.replaceChildren(h('p', 'muted tl-empty', 'Type a cron schedule above, or pick a common one.'));
+      let c;
+      try { c = cronParse(s.text); } catch (e) { return res.replaceChildren(h('p', 'tl-err', e.message)); }
+      const next = cronNext(c.fields, Date.now(), 5, s.utc);
+      const fieldRows = rows(c.fields.map((f) => [f.name, f.raw, f.text]));
+      const fmt = (d) => d.toLocaleString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: s.utc ? 'UTC' : undefined });
+      res.replaceChildren(
+        h('p', 'tl-cron-text', c.text),
+        c.command ? h('p', 'tl-note', 'Command: ', h('code', '', c.command)) : '',
+        box(`Next runs (${s.utc ? 'UTC' : tz})`, next.length ? rows(next.map((d) => [relative(d), fmt(d)])) : h('p', 'tl-err tl-pad', 'This schedule never runs (for example, 30 February).')),
+        box('Fields', fieldRows),
+      );
+      for (const b of fieldRows.querySelectorAll('.tl-row-copy')) b.remove(); // nothing worth copying here
+    };
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Cron schedule'), input), pick),
+      bar(seg([[false, 'Local time'], [true, 'UTC']], s.utc, (v) => { s.utc = v; run(); }, 'Time zone'),
+        h('span', 'muted small', 'Most servers run cron in UTC.')),
+      res,
     );
     run();
   },
@@ -443,6 +563,9 @@ const TOOLS = {
 const size = (t) => { const b = new TextEncoder().encode(t).length; return b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} KB`; };
 
 const EXAMPLE_JSON = '{"order":{"id":"A-1042","placed":"2026-11-27T10:15:00Z","items":[{"sku":"TEA-01","qty":2,"price":249},{"sku":"MUG-07","qty":1,"price":399}],"paid":true,"coupon":null}}';
+const EXAMPLE_JSON_B = '{"order":{"placed":"2026-11-27T10:15:00Z","id":"A-1042","items":[{"sku":"TEA-01","qty":3,"price":249},{"sku":"MUG-07","qty":1,"price":399}],"paid":true,"coupon":"WINTER10","gift":true}}';
+const EXAMPLE_ROWS = '[{"id":1,"name":"Asha","city":"Pune","team":{"name":"Web","lead":true}},{"id":2,"name":"Ravi, K","city":"Delhi","team":{"name":"Data","lead":false}},{"id":3,"name":"Meera","city":"Chennai","tags":["new","remote"]}]';
+const EXAMPLE_CSV = 'id,name,city,joined\n1,Asha,Pune,2024-03-01\n2,"Ravi, K",Delhi,2025-07-15\n3,Meera,Chennai,2026-01-10\n';
 const EXAMPLE_MD = '# Release notes\n\nVersion **4.5** adds six tools. See [all tools](https://devshire.in/tools).\n\n- [x] Regex tester\n- [x] Markdown preview\n- [ ] Something next\n\n| Tool | Runs in |\n|---|---|\n| Hash | your browser |\n\n> Nothing is uploaded.\n\n```js\nconst id = crypto.randomUUID();\n```\n';
 const EXAMPLE_JWT = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzQyIiwibmFtZSI6IkFzaGEiLCJyb2xlIjoiZWRpdG9yIiwiaWF0IjoxNzY0MjI0MDAwLCJleHAiOjE3NjQyMjc2MDB9.2kBmmLd6Gx8h8cB7cxJ2yr6t3rM1XYk8q1Yx2n8Jt0Q';
 

@@ -67,6 +67,59 @@ var guides = map[string]*guide{
 			{"Does sorting keys change my data?", "No. JSON objects have no meaningful key order, so sorting only changes how the text looks. Arrays keep their order."},
 		},
 	},
+	"json-compare": {
+		About: []string{
+			"Paste two versions of a JSON document, such as an API response before and after a change or two config files, and get a list of every value that was added, removed or changed. Each one shows its path, like .order.items[0].qty, with the old and new value.",
+			"It compares the data, not the text. Key order, spacing, indentation and number formats like 1 and 1.0 don't count as changes, so you only see what really differs.",
+		},
+		Steps: []string{
+			"Paste the original JSON on the left and the changed JSON on the right, or click Example.",
+			"Read the list of differences below: added, removed and changed, each with its path.",
+			"Click Copy path to grab one path, or Copy to take the whole list as text.",
+		},
+		FAQ: []faq{
+			{"Does key order matter when comparing JSON?", "No. JSON objects have no order, so {\"a\":1,\"b\":2} and {\"b\":2,\"a\":1} count as the same. Only values that really differ are listed."},
+			{"How are arrays compared?", "Item by item, by position. If an item is inserted in the middle of a list, the items after it show as changed. To compare the text line by line instead, use the Diff Checker."},
+			{"What does a path like .items[0].qty mean?", "It points to one value: the qty key, inside the first item (counting from 0) of the items list. The same path works in jq."},
+			{"Is my JSON uploaded anywhere?", private},
+		},
+	},
+	"json-csv": {
+		About: []string{
+			"Turn a JSON array of objects into a CSV file you can open in Excel or Google Sheets, or turn a CSV export back into JSON for code. Each object becomes a row and each key a column; nested objects become dotted columns like team.name.",
+			"Values with commas, quotes or line breaks are quoted the standard way (RFC 4180), so the file opens cleanly. Paste an API reply like {\"data\": [...]} and the list inside is found for you.",
+		},
+		Steps: []string{
+			"Choose JSON → CSV or CSV → JSON.",
+			"Paste your data on the left, or click Example.",
+			"Pick a separator if you need semicolons or tabs.",
+			"Copy the result or click Download to save a .csv or .json file.",
+		},
+		FAQ: []faq{
+			{"How are nested objects and arrays converted to CSV?", "Nested objects are flattened into dotted column names, so {\"user\":{\"name\":\"Asha\"}} gives a user.name column. Arrays stay as JSON text in a single cell, so no data is lost."},
+			{"Will the CSV open correctly in Excel?", "Yes. The download includes a marker that tells Excel the file is UTF-8, so accents and emoji display correctly. If your Excel expects semicolons, pick Semicolon as the separator."},
+			{"Are numbers kept as numbers when converting CSV to JSON?", "Yes, with Numbers and true/false as JSON types turned on. Values like 007 and very long IDs stay as text so they don't change."},
+			{"Is my data uploaded anywhere?", private},
+		},
+	},
+	"cron": {
+		About: []string{
+			"Paste a cron schedule like */15 9-17 * * 1-5 and read it in plain English, then check the next five times it will run. It understands ranges, steps, lists, month and weekday names, and shortcuts like @daily and @hourly.",
+			"You can paste a whole crontab line, command included. Times are shown in your own time zone or in UTC, which is what most servers use.",
+		},
+		Steps: []string{
+			"Type or paste a cron schedule, or pick a common one from the list.",
+			"Read the plain-English meaning and the next run times.",
+			"Switch between Local time and UTC to match your server.",
+			"Check the Fields table to see what each part means.",
+		},
+		FAQ: []faq{
+			{"What are the five fields in a cron expression?", "In order: minute (0–59), hour (0–23), day of the month (1–31), month (1–12 or JAN–DEC) and day of the week (0–7, where 0 and 7 are Sunday, or SUN–SAT)."},
+			{"What does */15 mean in cron?", "Every 15th value of that field. In the minute field, */15 runs at minutes 0, 15, 30 and 45 of every hour."},
+			{"What if both day of month and day of week are set?", "Cron runs when either one matches. 0 9 1 * MON runs at 09:00 on the 1st of every month and also every Monday."},
+			{"Does it support seconds or Quartz cron?", "No. It reads the standard 5-field format used by Linux crontab, Kubernetes CronJobs and GitHub Actions. Quartz and Spring add a seconds field and symbols like ? and L."},
+		},
+	},
 	"timestamp": {
 		About: []string{
 			"A Unix timestamp counts the time since 1 January 1970 in UTC. Paste one and see it as a normal date in UTC, in your own time zone and in ISO 8601, plus how long ago or how far ahead it is.",

@@ -4,6 +4,14 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.8.0] - 2026-12-01
+
+### Added
+
+- JSON Compare (/tools/json-compare): paste two JSON documents and see every added, removed and changed value with its path. Key order and spacing are ignored.
+- JSON to CSV (/tools/json-csv): turn a JSON list into CSV for Excel, or CSV back into JSON, and download the file. Nested objects become dotted columns.
+- Cron Explainer (/tools/cron): read a cron schedule in plain English and see its next five run times, in your time zone or UTC.
+
 ## [4.7.0] - 2026-12-01
 
 ### Added
@@ -343,6 +351,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.8.0]: https://github.com/GaneshBalki/livetype/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/GaneshBalki/livetype/compare/v4.6.1...v4.7.0
 [4.6.1]: https://github.com/GaneshBalki/livetype/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/GaneshBalki/livetype/compare/v4.5.1...v4.6.0

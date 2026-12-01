@@ -90,3 +90,36 @@ assert.equal(uuidInfo('c232ab00-9414-11ec-b3c8-9e6bdeced846').date.toISOString()
 assert.equal(uuidInfo('nope'), null);
 console.log('tools 4.5 ok');
 assert.equal(regexRun('(', 'g', 'x').error, 'Unterminated group');
+
+// 4.8.0
+const { jsonParse, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, csvRows } = await import('../js/toolcore.js');
+const A = jsonParse('{"b":1,"a":{"x":[1,2,3],"y":"s"},"gone":true,"odd key":1}').value;
+const B = jsonParse('{"a":{"y":"t","x":[1,2]},"b":1.0,"new":null,"odd key":2}').value;
+assert.deepEqual(jsonDiff(A, B).map((d) => `${d.op} ${d.path}`), ['removed .a.x[2]', 'changed .a.y', 'removed .gone', 'changed .["odd key"]', 'added .new']);
+assert.deepEqual(jsonDiff({ a: 1 }, { a: 1 }), []);
+assert.deepEqual(jsonDiff([1], { 0: 1 }).map((d) => d.path), ['.']);
+assert.deepEqual(jsonDiff([1], [1, 2]).map((d) => d.path), ['.[1]']);
+assert.equal(jsonDiff(Array(5000).fill(0), Array(5000).fill(1)).length, 1000);
+let c = cronParse('*/15 9-17 * * MON-FRI');
+assert.equal(c.text, 'Every 15 minutes past every hour from 9 through 17 on Monday through Friday.');
+assert.deepEqual(cronNext(c.fields, Date.UTC(2026, 11, 4, 17, 50), 2, true).map((d) => d.toISOString()), ['2026-12-07T09:00:00.000Z', '2026-12-07T09:15:00.000Z']);
+c = cronParse('0 9 1 * MON'); // both day fields set: either matches
+assert.equal(cronNext(c.fields, Date.UTC(2026, 11, 1, 10), 1, true)[0].toISOString(), '2026-12-07T09:00:00.000Z');
+assert.equal(cronParse('@daily /bin/backup --all').command, '/bin/backup --all');
+assert.equal(cronParse('0 8,18 * * 7').text, 'At 08:00 and 18:00 on Sunday.');
+assert.deepEqual(cronNext(cronParse('0 0 30 2 *').fields, 0, 1, true), []);
+assert.throws(() => cronParse('60 * * * *'), /0–59/);
+assert.throws(() => cronParse('0 */5 * * * *'), /Quartz/);
+let v = jsonToCsv('{"data":[{"id":1,"user":{"name":"A, B"},"tags":["x"]},{"id":2,"note":"say \\"hi\\"\\nbye"}]}');
+assert.equal(v.out, 'id,user.name,tags,note\n1,"A, B","[""x""]",\n2,,,"say ""hi""\nbye"');
+assert.equal(v.from, 'data');
+assert.equal(jsonToCsv('[1,2]', ';').out, 'value\n1\n2');
+assert.equal(jsonToCsv('[{"__proto__":1}]').out, '__proto__\n1');
+assert.deepEqual(csvRows('a,"b ""q"", c"\r\n\r\n1,"x\ny"\n', ','), [['a', 'b "q", c'], ['1', 'x\ny']]);
+assert.deepEqual(csvRows('a,""', ','), [['a', '']]);
+assert.throws(() => csvRows('a\n"b', ','), /line 2/);
+v = csvToJson('id;zip;ok;big;name;name\n1;007;true;12345678901234567890;A\n2;1.5;false;3;B;C;extra\n');
+assert.equal(v.delim, ';');
+assert.deepEqual(JSON.parse(v.out), [{ id: 1, zip: '007', ok: true, big: '12345678901234567890', name: 'A', 'name 2': '', 'column 7': '' }, { id: 2, zip: 1.5, ok: false, big: 3, name: 'B', 'name 2': 'C', 'column 7': 'extra' }]);
+assert.deepEqual(JSON.parse(csvToJson('a\n1', { types: false }).out), [{ a: '1' }]);
+console.log('tools 4.8 ok');

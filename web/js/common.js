@@ -379,7 +379,7 @@ export function makeToolbar(el, editor) {
 // ponytail: .doc, not .docx; a real .docx needs a zip library.
 // PDF goes through the browser's print dialog ("Save as PDF"); print CSS hides everything but the text.
 // A code document is exported as one <pre> rebuilt from its text, not the on-screen view.
-function save(blob, name) {
+export function save(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

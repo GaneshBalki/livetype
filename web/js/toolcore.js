@@ -3,9 +3,16 @@
 // ---- JSON ----
 // jsonFormat parses text and prints it back. Returns {out} or {error, line, col}.
 export function jsonFormat(text, { indent = 2, minify = false, sort = false } = {}) {
-  let v;
+  const p = jsonParse(text);
+  if (p.error) return p;
+  let v = p.value;
+  if (sort) v = sortKeys(v);
+  return { out: minify ? JSON.stringify(v) : JSON.stringify(v, null, indent === 'tab' ? '\t' : +indent) };
+}
+// jsonParse returns {value} or {error, line, col}.
+export function jsonParse(text) {
   try {
-    v = JSON.parse(text);
+    return { value: JSON.parse(text) };
   } catch (e) {
     const msg = String(e.message || e);
     const m = /position (\d+)/.exec(msg);
@@ -15,8 +22,6 @@ export function jsonFormat(text, { indent = 2, minify = false, sort = false } = 
     const col = at < 0 ? 0 : at - text.lastIndexOf('\n', at - 1);
     return { error: msg.replace(/^JSON\.parse: /, '').replace(/ in JSON at position \d+.*$/, '').replace(/^Unexpected/, 'Unexpected'), line, col };
   }
-  if (sort) v = sortKeys(v);
-  return { out: minify ? JSON.stringify(v) : JSON.stringify(v, null, indent === 'tab' ? '\t' : +indent) };
 }
 function sortKeys(v) {
   if (Array.isArray(v)) return v.map(sortKeys);
@@ -267,4 +272,226 @@ export function uuidInfo(s) {
   if (version === 7) info.date = new Date(parseInt(x.slice(0, 12), 16));
   if (version === 1) info.date = new Date(Number((BigInt('0x' + x.slice(13, 16) + x.slice(8, 12) + x.slice(0, 8)) - 122192928000000000n) / 10000n));
   return info;
+}
+
+// ---- JSON compare ----
+// jsonDiff lists every difference between two parsed values as {op, path, from, to}
+// with jq-style paths (.order.items[0].qty). Key order never matters.
+// ponytail: arrays are compared by position, so an inserted item shows as changes after it; matching items by id is the upgrade.
+const kind = (v) => (Array.isArray(v) ? 'array' : v && typeof v === 'object' ? 'object' : 'value');
+export function jsonDiff(a, b, max = 1000) {
+  const out = [];
+  const join = (path, piece) => (path || (piece[0] === '[' ? '.' : '')) + piece;
+  const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? '.' + k : `[${JSON.stringify(k)}]`);
+  const walk = (x, y, path) => {
+    if (out.length >= max) return;
+    const tx = kind(x), ty = kind(y);
+    if (tx !== ty || tx === 'value') {
+      if (tx !== ty || x !== y) out.push({ op: 'changed', path: path || '.', from: x, to: y });
+      return;
+    }
+    if (tx === 'array') {
+      for (let i = 0; i < Math.max(x.length, y.length); i++) {
+        const p = join(path, `[${i}]`);
+        if (i >= y.length) out.push({ op: 'removed', path: p, from: x[i] });
+        else if (i >= x.length) out.push({ op: 'added', path: p, to: y[i] });
+        else walk(x[i], y[i], p);
+      }
+      return;
+    }
+    for (const k of Object.keys(x)) {
+      const p = join(path, key(k));
+      if (!Object.hasOwn(y, k)) out.push({ op: 'removed', path: p, from: x[k] });
+      else walk(x[k], y[k], p);
+    }
+    for (const k of Object.keys(y)) if (!Object.hasOwn(x, k)) out.push({ op: 'added', path: join(path, key(k)), to: y[k] });
+  };
+  walk(a, b, '');
+  return out.slice(0, max);
+}
+
+// ---- Cron ----
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const CRON = [['Minute', 0, 59, 'minute'], ['Hour', 0, 23, 'hour'], ['Day of month', 1, 31, 'day'], ['Month', 1, 12, 'month', MONTHS], ['Day of week', 0, 7, 'day', DAYS]];
+const MACROS = { '@yearly': '0 0 1 1 *', '@annually': '0 0 1 1 *', '@monthly': '0 0 1 * *', '@weekly': '0 0 * * 0', '@daily': '0 0 * * *', '@midnight': '0 0 * * *', '@hourly': '0 * * * *' };
+const cronLike = /^[\d*,/?LW#-]+$|^[A-Za-z]{3}([-,][A-Za-z]{3})*$/;
+
+function cronField(text, [name, lo, hi, unit, names]) {
+  const num = (s) => {
+    let v = /^\d+$/.test(s) ? +s : NaN;
+    if (names && /^[a-z]{3}$/i.test(s)) {
+      v = names.findIndex((n) => n.slice(0, 3).toLowerCase() === s.toLowerCase());
+      if (v >= 0 && names === MONTHS) v++;
+    }
+    if (!(v >= lo && v <= hi)) throw new Error(`${name} must be ${lo}–${hi}${names ? ` or a name like ${names[1].slice(0, 3).toUpperCase()}` : ''}, not "${s}".`);
+    return v;
+  };
+  const set = new Set(), items = [];
+  for (const part of text.split(',')) {
+    const m = /^(\*|[^-/*]+)(?:-([^-/]+))?(?:\/(\d+))?$/.exec(part);
+    if (!m) throw new Error(`${name}: can't read "${part}".${/[?LW#]/.test(part) ? ' ? L W and # are Quartz extras, not standard cron.' : ''}`);
+    const step = m[3] ? +m[3] : 1;
+    if (step < 1) throw new Error(`${name}: a step of 0 never moves.`);
+    const star = m[1] === '*';
+    const a = star ? lo : num(m[1]);
+    const b = star ? (hi === 7 ? 6 : hi) : m[2] ? num(m[2]) : m[3] ? hi : a;
+    if (b < a) throw new Error(`${name}: the range ${part} runs backwards.`);
+    for (let v = a; v <= b; v += step) set.add(hi === 7 && v === 7 ? 0 : v);
+    items.push({ star, a, b, step, single: !star && !m[2] && !m[3] });
+  }
+  return { set, items, star: text.startsWith('*'), all: items.some((i) => i.star && i.step === 1), unit, names };
+}
+
+// cronParse reads a 5-field cron line (a crontab line with a command is fine).
+// Returns {fields, command, text} or throws an Error with a plain message.
+export function cronParse(expr) {
+  let t = expr.trim().replace(/\s+/g, ' ');
+  if (/^@reboot\b/i.test(t)) throw new Error('@reboot runs once when the machine starts, so it has no schedule.');
+  const macro = MACROS[t.split(' ')[0].toLowerCase()];
+  if (macro) t = macro + t.slice(t.split(' ')[0].length);
+  const parts = t ? t.split(' ') : [];
+  if (parts.length < 5) throw new Error(`A cron schedule has 5 fields: minute, hour, day of month, month, day of week. This has ${parts.length}.`);
+  if (parts.length <= 7 && parts.length > 5 && parts.slice(5).every((p) => cronLike.test(p))) {
+    throw new Error('This has 6 or 7 fields, the Quartz or Spring format with seconds first. Remove the seconds field to read it as standard cron.');
+  }
+  const fields = CRON.map((f, i) => Object.assign(cronField(parts[i], f), { name: f[0], raw: parts[i] }));
+  for (const f of fields) f.text = fieldText(f);
+  return { fields, command: parts.slice(5).join(' '), text: cronText(fields) };
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+const sorted = (s) => [...s].sort((a, b) => a - b);
+function itemText(it, f) {
+  const label = (v) => (f.names ? f.names[f.names === MONTHS ? v - 1 : v % 7] : String(v));
+  if (it.star) return it.step === 1 ? `every ${f.unit}` : `every ${it.step} ${f.unit}s`;
+  if (it.single) return label(it.a);
+  const range = `${label(it.a)} through ${label(it.b)}`;
+  if (it.step > 1) return `every ${it.step} ${f.unit}s from ${range}`;
+  return f.unit === 'minute' || f.unit === 'hour' ? `every ${f.unit} from ${range}` : range;
+}
+const fieldText = (f) => andList(f.items.map((it) => itemText(it, f)));
+function cronText([mi, ho, dm, mo, dw]) {
+  const singles = (f) => f.items.every((i) => i.single);
+  let s;
+  if (singles(mi) && singles(ho) && mi.set.size * ho.set.size <= 6) {
+    s = 'At ' + andList(sorted(ho.set).flatMap((h) => sorted(mi.set).map((m) => `${pad(h)}:${pad(m)}`)));
+  } else {
+    s = mi.all ? 'Every minute' : singles(mi) ? `At minute ${andList(sorted(mi.set))}` : fieldText(mi).replace(/^e/, 'E');
+    if (!ho.all) s += singles(ho) ? ` past hour ${andList(sorted(ho.set))}` : ` past ${fieldText(ho)}`;
+    else if (singles(mi)) s += ' past every hour';
+  }
+  const dom = !dm.all && `${dm.items.some((i) => i.star) ? '' : 'on day '}${fieldText(dm)} of the month`;
+  const dow = !dw.all && `on ${fieldText(dw)}`;
+  if (dom && dow) s += ` ${dom} ${dm.star || dw.star ? 'and' : 'or'} ${dow}`;
+  else if (dom || dow) s += ' ' + (dom || dow);
+  if (!mo.all) s += ` in ${fieldText(mo)}`;
+  return s + '.';
+}
+
+// cronNext returns up to n run times after `from` (local time, or UTC).
+// Day of month and day of week: if both are restricted, either one matching is enough (as in cron).
+export function cronNext([mi, ho, dm, mo, dw], from = Date.now(), n = 5, utc = false) {
+  const d = new Date(from);
+  const u = utc ? 'UTC' : '';
+  const get = (k) => d[`get${u}${k}`]();
+  const set = (k, ...a) => d[`set${u}${k}`](...a);
+  set('Seconds', 0, 0);
+  set('Minutes', get('Minutes') + 1);
+  const dayOk = () => {
+    const a = dm.set.has(get('Date')), b = dw.set.has(get('Day'));
+    return dm.star || dw.star ? a && b : a || b;
+  };
+  const out = [];
+  for (let guard = 0; out.length < n && guard < 200000; guard++) {
+    if (!mo.set.has(get('Month') + 1)) { set('Month', get('Month') + 1, 1); set('Hours', 0, 0, 0, 0); }
+    else if (!dayOk()) { set('Date', get('Date') + 1); set('Hours', 0, 0, 0, 0); }
+    else if (!ho.set.has(get('Hours'))) set('Hours', get('Hours') + 1, 0, 0, 0);
+    else if (!mi.set.has(get('Minutes'))) set('Minutes', get('Minutes') + 1, 0, 0);
+    else { out.push(new Date(d)); set('Minutes', get('Minutes') + 1); }
+  }
+  return out;
+}
+
+// ---- JSON <-> CSV ----
+// Nested objects become dotted columns (user.name); arrays are kept as JSON text in one cell.
+function flatten(o, pre, out) {
+  for (const [k, x] of Object.entries(o)) {
+    if (kind(x) === 'object' && Object.keys(x).length) flatten(x, pre + k + '.', out);
+    else out.set(pre + k, x);
+  }
+  return out;
+}
+export function jsonToCsv(text, delim = ',') {
+  const p = jsonParse(text);
+  if (p.error) return p;
+  let v = p.value, from = '';
+  if (kind(v) === 'object') { // an API reply like {"data": [...]}: use its one list of rows
+    const lists = Object.entries(v).filter(([, x]) => Array.isArray(x) && x.some((y) => kind(y) === 'object'));
+    if (lists.length === 1) [from, v] = lists[0];
+  }
+  if (!Array.isArray(v)) v = [v];
+  if (!v.length) return { error: 'The list is empty, so there are no rows.' };
+  const rows = v.map((x) => (kind(x) === 'object' ? flatten(x, '', new Map()) : new Map([['value', x]])));
+  const cols = [...new Set(rows.flatMap((r) => [...r.keys()]))];
+  const cell = (x) => {
+    const s = x == null ? '' : typeof x === 'object' ? JSON.stringify(x) : String(x);
+    return /["\r\n]|^\s|\s$/.test(s) || s.includes(delim) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  const out = [cols.map(cell).join(delim), ...rows.map((r) => cols.map((c) => cell(r.get(c))).join(delim))].join('\n');
+  return { out, rows: rows.length, cols: cols.length, from };
+}
+
+// csvRows parses RFC 4180 CSV: quoted fields may hold the delimiter, "" and line breaks.
+export function csvRows(text, delim) {
+  const rows = [];
+  let row = [], f = '', q = false, line = 1, qLine = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else { if (c === '\n') line++; f += c; }
+    } else if (c === '"' && f === '' && !quoted) { q = quoted = true; qLine = line; }
+    else if (c === delim) { row.push(f); f = ''; quoted = false; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); rows.push(row); row = []; f = ''; quoted = false; line++;
+    } else f += c;
+  }
+  if (q) throw new Error(`A quote opened on line ${qLine} is never closed.`);
+  if (f !== '' || quoted || row.length) { row.push(f); rows.push(row); }
+  return rows.filter((r) => r.length > 1 || r[0] !== ''); // skip blank lines
+}
+export function guessDelim(text) {
+  const first = text.split('\n', 1)[0];
+  let best = ',', n = 0;
+  for (const d of [',', ';', '\t', '|']) { const c = first.split(d).length - 1; if (c > n) { best = d; n = c; } }
+  return best;
+}
+// Numbers and true/false become JSON types; 007, 1e999 and IDs past 2^53 stay text so nothing changes.
+function typed(s) {
+  if (s === 'true' || s === 'false') return s === 'true';
+  if (/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n) && (!/^-?\d+$/.test(s) || Number.isSafeInteger(n))) return n;
+  }
+  return s;
+}
+export function csvToJson(text, { delim = guessDelim(text), types = true } = {}) {
+  let rows;
+  try { rows = csvRows(text, delim); } catch (e) { return { error: e.message }; }
+  if (!rows.length) return { error: 'No rows found.' };
+  const seen = new Map();
+  const keys = rows[0].map((h, i) => {
+    const k = h.trim() || `column ${i + 1}`;
+    const n = (seen.get(k) || 0) + 1;
+    seen.set(k, n);
+    return n > 1 ? `${k} ${n}` : k;
+  });
+  const body = rows.slice(1);
+  const width = Math.max(keys.length, ...body.map((r) => r.length));
+  for (let i = keys.length; i < width; i++) keys.push(`column ${i + 1}`);
+  const list = body.map((r) => Object.fromEntries(keys.map((k, i) => [k, types ? typed(r[i] ?? '') : r[i] ?? ''])));
+  return { out: JSON.stringify(list, null, 2), rows: list.length, cols: keys.length, delim };
 }
