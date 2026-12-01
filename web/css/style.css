@@ -1096,3 +1096,52 @@ button.end-session:hover { background: var(--danger-soft); }
 .tl-guide ol { margin: 0; padding-left: 22px; color: var(--muted); display: grid; gap: 6px; }
 .tl-guide .tl-cards { max-width: none; }
 .diff-main .tl-guide { margin-left: auto; margin-right: auto; }
+/* 4.6.1 diff checker: editor cards with a header bar, toolbar panel, clearer active view */
+.diff-side { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); transition: border-color .15s, box-shadow .15s; }
+.diff-side:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.diff-side-head { margin: 0; padding: 5px 6px 5px 12px; min-height: 42px; background: var(--surface-2); border-bottom: 1px solid var(--border); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.diff-side-head .d-count { white-space: nowrap; }
+.diff-side .diff-ed { border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+.diff-side .diff-ed::before { top: 0; bottom: 0; left: 0; border-radius: 0 0 0 var(--radius-sm); }
+.diff-side .diff-gut { top: 0; left: 0; }
+.diff-side .diff-input { border: 0; border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+.diff-side .diff-input:focus { outline: none; }
+.diff-bar { padding: 8px 10px; border: 1px solid var(--border); border-radius: calc(var(--radius-sm) + 2px); background: var(--surface); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+@media (max-width: 760px) { .diff-side-head .d-count { display: none; } .diff-actions { flex-wrap: wrap; justify-content: flex-end; } }
+
+/* 4.6.1: keep the guide hidden until the tool has drawn, so it doesn't flash above it */
+.js #tool:not([data-ready]) ~ .tl-guide { visibility: hidden; }
+.d-count { font-variant-numeric: tabular-nums; } /* counts don't jitter while typing */
+
+/* 4.7: tool guide layout — side-by-side intro on wide screens, numbered steps, FAQ rows */
+.tl-guide { max-width: 980px; }
+.tl-guide-top { display: grid; gap: 8px 48px; }
+.tl-guide-top > div > h2 { margin-top: 0; }
+.tl-guide-top > div + div > h2 { margin-top: 24px; }
+@media (min-width: 900px) {
+  .tl-guide-top { grid-template-columns: 1fr 1fr; }
+  .tl-guide-top > div + div > h2 { margin-top: 0; }
+}
+.tl-guide ol { list-style: none; padding: 0; counter-reset: step; gap: 12px; }
+.tl-guide ol li { counter-increment: step; position: relative; padding-left: 38px; min-height: 26px; }
+.tl-guide ol li::before { content: counter(step); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 13px/26px var(--mono); text-align: center; }
+.tl-qa { max-width: 780px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+.tl-qa h3 { margin: 0 0 6px; color: var(--fg); }
+.tl-qa p { margin: 0; }
+
+/* 4.7: category label on home page tool cards */
+.tl-card { position: relative; }
+.tl-tag { position: absolute; top: 18px; right: 18px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; font: 500 11px var(--mono); color: var(--muted); }
+
+/* 4.7: ⌘K quick switcher */
+.qs-btn { gap: 6px; padding: 0 8px; color: var(--muted); }
+.qs-btn kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; }
+@media (max-width: 640px) { .qs-btn kbd { display: none; } }
+.qs { width: min(560px, calc(100vw - 32px)); margin: 12vh auto auto; padding: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--fg); box-shadow: var(--shadow); }
+.qs::backdrop { background: rgb(0 0 0 / .5); }
+.qs-input { width: 100%; height: 44px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--fg); font: 16px var(--sans); outline: none; }
+.qs-list { display: grid; max-height: min(400px, 60vh); overflow-y: auto; padding-top: 6px; }
+.qs-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-radius: var(--radius-sm); color: var(--fg); text-decoration: none; }
+.qs-item[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+.qs-none { margin: 12px; }

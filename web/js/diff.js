@@ -58,6 +58,7 @@ const open = new Set(); // folds the user expanded
 // Line numbers beside each input. Inputs don't wrap, so one number per line.
 const gutters = [A, B].map((ta) => {
   const box = document.createElement('div'), g = document.createElement('pre');
+  const count = ta.closest('.diff-side').querySelector('.d-count');
   box.className = 'diff-ed'; g.className = 'diff-gut'; g.setAttribute('aria-hidden', 'true');
   ta.before(box); box.append(g, ta);
   ta.addEventListener('scroll', () => { g.style.transform = `translateY(${-ta.scrollTop}px)`; });
@@ -65,6 +66,7 @@ const gutters = [A, B].map((ta) => {
     const n = String(ta.value.split('\n').length);
     if (g.dataset.n !== n) { g.dataset.n = n; g.textContent = Array.from({ length: +n }, (_, i) => i + 1).join('\n'); }
     g.style.transform = `translateY(${-ta.scrollTop}px)`;
+    count.textContent = ta.value ? `${Number(n).toLocaleString()} ${n === '1' ? 'line' : 'lines'} · ${ta.value.length.toLocaleString()} chars` : '';
   };
 });
 const numberLines = () => gutters.forEach((f) => f());

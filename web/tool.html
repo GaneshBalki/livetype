@@ -10,7 +10,7 @@
 <meta property="og:title" content="{{.Name}} | DevShire">
 <meta property="og:description" content="{{.Blurb}} Free, private, runs in your browser.">
 {{else}}<meta name="description" content="Free developer tools that run in your browser: JSON formatter, Base64 and URL encoders, JWT decoder, timestamp converter and diff checker. Nothing is uploaded.">
-<title>Free Developer Tools – JSON, Base64, JWT, URL, Timestamp | DevShire</title>
+<title>Free Developer Tools – JSON, Base64, JWT, URL | DevShire</title>
 <link rel="canonical" href="https://devshire.in/tools">
 <meta property="og:url" content="https://devshire.in/tools">
 <meta property="og:title" content="Developer tools | DevShire">
@@ -71,12 +71,15 @@
 </footer>{{end}}
 {{define "ld"}}<script type="application/ld+json">{{.LD}}</script>{{end}}
 {{define "guide"}}{{$t := .}}{{with .Guide}}<section class="tl-guide">
+  <div class="tl-guide-top"><div>
   <h2>What the {{$t.Name}} does</h2>
   {{range .About}}<p>{{.}}</p>
-  {{end}}<h2>How to use it</h2>
+  {{end}}</div><div>
+  <h2>How to use it</h2>
   <ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+  </div></div>
   <h2>Questions and answers</h2>
-  {{range .FAQ}}<h3>{{.Q}}</h3><p>{{.A}}</p>
+  {{range .FAQ}}<div class="tl-qa"><h3>{{.Q}}</h3><p>{{.A}}</p></div>
   {{end}}{{with $t.Related}}<h2>Related tools</h2>
   <div class="tl-cards">{{range .}}<a class="tl-card" href="{{.URL}}"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{{.Icon}}"/></svg></span><b>{{.Name}}</b><span class="muted">{{.Blurb}}</span></a>{{end}}</div>{{end}}
 </section>{{end}}{{end}}
