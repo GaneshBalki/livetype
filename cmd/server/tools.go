@@ -28,7 +28,7 @@ func (t *tool) URL() string {
 	return "/tools/" + t.Slug
 }
 
-var toolGroups = []string{"Data", "Encode", "Text"}
+var toolGroups = []string{"Data", "Code", "Encode", "Text"}
 
 var tools = []*tool{
 	{Slug: "json", Name: "JSON Formatter", Group: "Data", Icon: "M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1",
@@ -76,6 +76,24 @@ var tools = []*tool{
 			{"Five fields:", "minute, hour, day of month, month and day of week."},
 			{"Symbols:", "* means every, 1-5 is a range, */15 is every 15th, 1,15 is a list."},
 			{"Time zone:", "next runs show in your time or in UTC, which most servers use."},
+		}},
+	{Slug: "curl", Name: "cURL to Code", Group: "Code", Icon: "M4 17l6-5-6-5M12 19h8",
+		Title: "cURL to Code Converter – fetch, Python, Go | DevShire",
+		Desc:  "Paste a curl command and get the same request as JavaScript fetch, Python requests or Go net/http. Headers, JSON bodies, forms and auth included.",
+		Blurb: "Turn a curl command into fetch, Python or Go code.",
+		Help: []help{
+			{"From Chrome:", "Network tab → right-click a request → Copy → Copy as cURL (bash)."},
+			{"Reads:", "-X, -H, -d, --data-raw, --json, -F, -u, -b, -A, -G, -k and more."},
+			{"Private:", "the command is converted in your browser, so tokens in it stay with you."},
+		}},
+	{Slug: "sql", Name: "SQL Formatter", Group: "Code", Icon: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+		Title: "SQL Formatter – Format and Beautify SQL Online | DevShire",
+		Desc:  "Format messy one-line SQL into clean, indented queries, or minify it back to one line. Pick keyword case and indent. Runs in your browser.",
+		Blurb: "Lay out messy SQL one clause per line, or minify it.",
+		Help: []help{
+			{"Layout:", "each clause (SELECT, FROM, WHERE…) starts a line; subqueries are indented."},
+			{"Options:", "UPPER or lower keywords, 2 or 4 spaces or tabs, or Minify to one line."},
+			{"Private:", "queries are formatted in your browser and never uploaded."},
 		}},
 	{Slug: "uuid", Name: "UUID Generator", Group: "Data", Icon: "M4 7h16M4 12h16M4 17h10",
 		Title: "UUID Generator – v4 and v7, Bulk, Online | DevShire",

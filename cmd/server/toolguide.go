@@ -102,6 +102,40 @@ var guides = map[string]*guide{
 			{"Is my data uploaded anywhere?", private},
 		},
 	},
+	"curl": {
+		About: []string{
+			"Paste a curl command and get the same HTTP request as JavaScript fetch, Python requests or Go net/http code. Headers, JSON and form bodies, file uploads, basic auth, cookies and -k are all carried over.",
+			"The quickest way to get a command is from your browser: in DevTools, open the Network tab, right-click a request and choose Copy as cURL (bash). The conversion runs in your browser, so tokens and cookies in the command are never uploaded.",
+		},
+		Steps: []string{
+			"Paste a curl command, or click Example.",
+			"Pick JavaScript fetch, Python requests or Go net/http.",
+			"Copy the code. Any notes, like a body read from a file, are shown above it.",
+		},
+		FAQ: []faq{
+			{"Which curl options are supported?", "The ones that shape a request: -X, -H, -d, --data-raw, --data-binary, --data-urlencode, --json, -F, -u, -b, -A, -e, -G, -I and -k. Options that only change curl's own output, like -s, -o or --compressed, are skipped."},
+			{"Why does curl -d send a POST?", "curl switches to POST whenever there is a body, and sends it as application/x-www-form-urlencoded unless you set a Content-Type. The generated code does the same. Add -G to send the data in the URL as a GET instead."},
+			{"Why are some headers missing in the browser?", "Browsers don't let fetch set Cookie, User-Agent, Referer or Host. The fetch code keeps them, with a note, because they still work in Node.js 18 and later."},
+			{"Is my command uploaded?", private},
+		},
+	},
+	"sql": {
+		About: []string{
+			"Paste a long one-line query and get it back laid out one clause per line: SELECT, FROM, JOIN, WHERE, GROUP BY and ORDER BY each start a line, conditions break at AND and OR, and subqueries are indented.",
+			"Choose upper-case or lower-case keywords and 2 spaces, 4 spaces or tabs, or Minify a formatted query back to one line. Strings, quoted names and comments are kept as they are.",
+		},
+		Steps: []string{
+			"Paste your SQL, or click Example.",
+			"Pick keyword case and indent, or switch to Minify.",
+			"Copy the result, or click Share live to walk someone through the query.",
+		},
+		FAQ: []faq{
+			{"Which SQL dialects does it handle?", "Everyday SELECT, INSERT, UPDATE, DELETE and WITH queries from PostgreSQL, MySQL, SQLite and SQL Server. It formats by keywords, so most dialect extras like :: casts, :name parameters and backtick names pass through unchanged."},
+			{"Does it change what my query does?", "No. Only spaces, line breaks and keyword case change. Strings, numbers, names and comments stay exactly as typed."},
+			{"Does it check that my SQL is valid?", "No. It lays out what you paste without running or validating it, so a typo is formatted as written."},
+			{"Is my query uploaded?", private},
+		},
+	},
 	"cron": {
 		About: []string{
 			"Paste a cron schedule like */15 9-17 * * 1-5 and read it in plain English, then check the next five times it will run. It understands ranges, steps, lists, month and weekday names, and shortcuts like @daily and @hourly.",

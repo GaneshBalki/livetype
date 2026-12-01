@@ -1153,3 +1153,10 @@ button.end-session:hover { background: var(--danger-soft); }
 .jc-val { display: block; margin-top: 2px; font: 13px/1.5 var(--mono); color: var(--muted); word-break: break-all; }
 .tl-same { margin: 0; padding: 12px 14px; font-size: 14px; color: var(--live); }
 .tl-cron-text { margin: 4px 0 16px; font-size: 20px; font-weight: 600; line-height: 1.4; }
+.tl-bar:has(> .tl-field-wrap) { align-items: flex-end; } /* button lines up with the input, not the label */
+.tl-bar:has(> .tl-field-wrap) > button { min-height: 36px; }
+.tl-bar:has(> .tl-field-wrap) > span:not(.tl-grow) { line-height: 36px; }
+/* 4.9: home paste hint */
+.home-paste-tip { margin-top: -4px; }
+.paste-hint { position: fixed; left: 50%; bottom: 24px; z-index: 10; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 8px 8px 8px 16px; border: 1px solid var(--border-strong); border-radius: calc(var(--radius-sm) + 4px); background: var(--surface); box-shadow: 0 12px 32px -8px rgb(0 0 0 / .35); font-size: 14px; transform: translateX(-50%); animation: toast-in .25s cubic-bezier(.2, .8, .2, 1); }
+.paste-hint span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -4,6 +4,20 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.9.0] - 2026-12-01
+
+### Added
+
+- cURL to Code (/tools/curl): paste a curl command, for example from Chrome's "Copy as cURL", and get the same request as JavaScript fetch, Python requests or Go net/http.
+- SQL Formatter (/tools/sql): lay out a messy one-line query one clause per line, with subqueries indented, or minify it back to one line.
+- A new Code group in the tools menu and footer for these two tools.
+- "Open in JSON Formatter" buttons on the JWT payload and on Base64 output that decodes to JSON.
+- Paste a JWT, JSON, SQL, a curl command, a timestamp, a UUID or a cron schedule anywhere on the home page and it offers to open the right tool.
+
+### Fixed
+
+- On the Cron, Timestamp and Regex pages, the button or text next to the input box now lines up with the box instead of sitting higher.
+
 ## [4.8.0] - 2026-12-01
 
 ### Added
@@ -351,6 +365,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.9.0]: https://github.com/GaneshBalki/livetype/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/GaneshBalki/livetype/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/GaneshBalki/livetype/compare/v4.6.1...v4.7.0
 [4.6.1]: https://github.com/GaneshBalki/livetype/compare/v4.6.0...v4.6.1
