@@ -170,6 +170,73 @@ var guides = map[string]*guide{
 			{"Is the local time shown in my time zone?", "Yes. Local time uses the time zone set on your device, so each visitor sees their own."},
 		},
 	},
+	"color": {
+		About: []string{
+			"Convert any CSS color between HEX, RGB and HSL. Type a value in any of these forms, a CSS color name such as teal or tomato, or pick one with the color picker. Transparent colors keep their alpha, as 8-digit HEX, rgba() or hsla().",
+			"The tool also shows the contrast ratio of white and black text on the color, so you can see at a glance whether it passes the WCAG AA or AAA guideline for readable text.",
+		},
+		Steps: []string{
+			"Type or paste a color, or click the swatch to pick one.",
+			"Copy the HEX, RGB or HSL value you need.",
+			"Check the contrast rows before using the color behind text.",
+		},
+		FAQ: []faq{
+			{"What is the difference between HEX, RGB and HSL?", "They describe the same color in different ways. HEX and RGB give the amount of red, green and blue, HEX in base 16 and RGB in decimal. HSL gives hue (the angle on the color wheel), saturation and lightness, which is easier to adjust by hand."},
+			{"What does the 8-digit HEX mean?", "The last two digits are the alpha, or opacity: ff is fully solid and 00 is fully transparent. #16794a80 is the same green at about 50% opacity."},
+			{"What contrast ratio do I need for text?", "WCAG AA asks for at least 4.5:1 for normal text and 3:1 for large text. AAA asks for 7:1. The tool labels each ratio for you."},
+			{"Is my color sent anywhere?", private},
+		},
+	},
+	"json-ts": {
+		About: []string{
+			"Paste a sample of JSON, such as an API response, and get TypeScript interfaces you can drop into your code. Every nested object gets its own interface, named after its key.",
+			"When an array holds several objects, they are merged into one type: a field that is missing from some of them is marked optional with ?, and a field with different kinds of values becomes a union such as number | string.",
+		},
+		Steps: []string{
+			"Paste your JSON on the left.",
+			"Optionally set the root name, such as User or OrderResponse.",
+			"Copy the TypeScript on the right.",
+		},
+		FAQ: []faq{
+			{"Why is a field typed as null?", "The sample only had null for that field, so the real type can't be known. Replace null with the type you expect, such as string | null."},
+			{"How are arrays typed?", "All items in an array are combined. An array of numbers becomes number[], a mix becomes (number | string)[], and an array of objects becomes one interface with optional fields where items differ. An empty array becomes unknown[]."},
+			{"Should I use interface or type?", "Either works for these shapes. Interfaces are used here because they read cleanly and can be extended later."},
+			{"Is my JSON uploaded?", private},
+		},
+	},
+	"password": {
+		About: []string{
+			"Generate strong random passwords right in your browser. They come from the Web Crypto secure random generator, the same kind used for encryption keys, and are never sent anywhere.",
+			"Choose the length and which kinds of characters to use. Each password contains at least one of every kind you pick, and you can leave out look-alike characters such as I, l, 1, O and 0.",
+		},
+		Steps: []string{
+			"Drag the slider to set the length. 16 or more is a good choice.",
+			"Pick the kinds of characters a site allows.",
+			"Copy the password, or click Generate again for a new one.",
+		},
+		FAQ: []faq{
+			{"How long should a password be?", "At least 12 characters, and 16 or more for important accounts. Length adds more strength than symbols do. The strength line shows the bits of randomness: 65 or more is strong, 100 or more is very strong."},
+			{"Is it safe to make a password on a website?", "Here, yes. The password is made by your own browser and never leaves your device; nothing is sent to our server or saved. You can even disconnect from the internet after the page loads."},
+			{"Why avoid look-alike characters?", "I, l and 1, or O and 0, are easy to confuse when you read a password aloud or type it from paper. Leaving them out costs only a little strength."},
+		},
+	},
+	"number-base": {
+		About: []string{
+			"Convert whole numbers between binary, octal, decimal and hexadecimal, or any base from 2 to 36. Numbers of any size convert exactly, far beyond the 64-bit limit of most calculators.",
+			"Type 0x, 0b or 0o in front of a number to give its base. Spaces, commas and underscores are ignored, so you can paste 1,000,000 or 0b1010_1010 as they are.",
+		},
+		Steps: []string{
+			"Choose the base of your number (decimal by default).",
+			"Type or paste the number.",
+			"Copy the binary, octal, decimal or hex result.",
+		},
+		FAQ: []faq{
+			{"How do I convert hex to decimal?", "Choose Hex (16) and type the number, or type it with 0x in front, such as 0x1F4. The decimal row shows 500."},
+			{"How many bits does a number need?", "The binary row shows the bit count. For example, 255 needs 8 bits and 256 needs 9."},
+			{"Does it handle negative numbers?", "Yes. A minus sign is kept in every base, so -255 is -ff in hex. Two's complement is not shown."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
 	"uuid": {
 		About: []string{
 			"Generate random version 4 UUIDs, or version 7 UUIDs that start with the current time so they sort in creation order. Make one or up to a thousand at once, in upper case or without hyphens.",

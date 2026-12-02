@@ -812,6 +812,7 @@ export function detectPaste(text) {
   if (/^\d{10}(\d{3})?$/.test(s)) return hit('timestamp', 'Timestamp Converter', 'a Unix timestamp', { text: s });
   if (uuidInfo(s)) return hit('uuid', 'UUID Generator', 'a UUID', { check: s });
   if (/^https?:\/\/\S+$/.test(s) && /%[0-9a-f]{2}/i.test(s)) return hit('url', 'URL Encoder', 'an encoded URL', { text: s, mode: 'decode' });
+  if (/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$|^(rgb|hsl)a?\(/i.test(s) && colorParse(s)) return hit('color', 'Color Converter', 'a colour', { text: s });
   if (/^(@(yearly|annually|monthly|weekly|daily|midnight|hourly)|[\d*,/-]+( [\d*,/A-Za-z-]+){4})$/.test(s)) {
     try { cronParse(s); return hit('cron', 'Cron Explainer', 'a cron schedule', { text: s }); } catch { /* not cron */ }
   }
@@ -827,3 +828,164 @@ export function openTool(slug, state) {
   } catch { /* storage blocked: the tool opens empty */ }
   location.href = '/tools/' + slug;
 }
+
+// ---- Password ----
+export const PW_SETS = { lower: 'abcdefghijklmnopqrstuvwxyz', upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', digits: '0123456789', symbols: '!#$%&*+-=?@^_~()[]{}<>.,:;/' };
+const LOOKALIKE = /[Il1O0o|]/g;
+const pools = (sets, plain) => sets.map((k) => (plain ? PW_SETS[k].replace(LOOKALIKE, '') : PW_SETS[k])).filter(Boolean);
+// randInt: uniform 0..n-1 from the browser's secure generator (rejection sampling, so no bias).
+function randInt(n) {
+  const a = new Uint32Array(1), lim = 2 ** 32 - (2 ** 32 % n);
+  do crypto.getRandomValues(a); while (a[0] >= lim);
+  return a[0] % n;
+}
+// password makes one password with at least one character from each chosen set.
+export function password({ length = 16, sets = ['lower', 'upper', 'digits', 'symbols'], plain = false } = {}) {
+  const ps = pools(sets, plain);
+  if (!ps.length) throw new Error('Choose at least one kind of character.');
+  const all = ps.join('');
+  const out = ps.map((p) => p[randInt(p.length)]).slice(0, length);
+  while (out.length < length) out.push(all[randInt(all.length)]);
+  for (let i = out.length - 1; i > 0; i--) { const j = randInt(i + 1); [out[i], out[j]] = [out[j], out[i]]; }
+  return out.join('');
+}
+// passwordStrength: bits of randomness for these settings, and a plain label.
+export function passwordStrength({ length = 16, sets = [], plain = false } = {}) {
+  const n = pools(sets, plain).join('').length;
+  const bits = n ? Math.round(length * Math.log2(n)) : 0;
+  return { bits, label: bits < 45 ? 'Weak' : bits < 65 ? 'Fair' : bits < 100 ? 'Strong' : 'Very strong' };
+}
+
+// ---- Colour ----
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+// colorParse reads #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba() and hsl()/hsla(), old (commas) or new
+// (spaces and /) syntax. Returns {r, g, b, a} with r/g/b 0-255 and a 0-1, or null.
+export function colorParse(input) {
+  const s = input.trim().toLowerCase().replace(/;$/, '');
+  let m = /^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(s);
+  if (m) {
+    const x = m[1].length < 5 ? [...m[1]].map((c) => c + c).join('') : m[1];
+    const n = (i) => parseInt(x.slice(i, i + 2), 16);
+    return { r: n(0), g: n(2), b: n(4), a: x.length === 8 ? +(n(6) / 255).toFixed(3) : 1 };
+  }
+  m = /^(rgb|hsl)a?\((.*)\)$/.exec(s);
+  if (!m) return null;
+  const parts = m[2].split(/\s*[,/]\s*|\s+/).filter(Boolean);
+  if ((parts.length !== 3 && parts.length !== 4) || !parts.every((p) => /^[+-]?(\d+\.?\d*|\.\d+)(%|deg)?$/.test(p))) return null;
+  const val = (p, full) => (p.endsWith('%') ? (parseFloat(p) / 100) * full : parseFloat(p));
+  const a = parts[3] === undefined ? 1 : +clamp(val(parts[3], 1), 0, 1).toFixed(3);
+  if (m[1] === 'rgb') {
+    const [r, g, b] = parts.slice(0, 3).map((p) => Math.round(clamp(val(p, 255), 0, 255)));
+    return { r, g, b, a };
+  }
+  const [r, g, b] = hslToRgb(parseFloat(parts[0]), clamp(parseFloat(parts[1]) / 100, 0, 1), clamp(parseFloat(parts[2]) / 100, 0, 1));
+  return { r, g, b, a };
+}
+function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  const k = (n) => (n + h / 30) % 12, A = s * Math.min(l, 1 - l);
+  return [0, 8, 4].map((n) => Math.round(255 * (l - A * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))));
+}
+export function rgbToHsl({ r, g, b }) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = d === 0 ? 0 : max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+  if (h < 0) h += 360;
+  return [Math.round(h) % 360, Math.round(s * 100), Math.round(l * 100)];
+}
+// colorFormats prints a parsed colour as HEX, RGB and HSL (with alpha when it isn't 1).
+export function colorFormats(c) {
+  const hx = (v) => v.toString(16).padStart(2, '0');
+  const [h, s, l] = rgbToHsl(c);
+  const op = c.a < 1;
+  return {
+    hex: '#' + hx(c.r) + hx(c.g) + hx(c.b) + (op ? hx(Math.round(c.a * 255)) : ''),
+    rgb: op ? `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a})` : `rgb(${c.r}, ${c.g}, ${c.b})`,
+    hsl: op ? `hsla(${h}, ${s}%, ${l}%, ${c.a})` : `hsl(${h}, ${s}%, ${l}%)`,
+  };
+}
+// contrast: WCAG contrast ratio between two colours (alpha ignored), 1 to 21.
+export function contrast(a, b) {
+  const lum = ({ r, g, b: bl }) => [r, g, bl].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100;
+}
+
+// ---- JSON to TypeScript ----
+const pascal = (s) => String(s).replace(/[^A-Za-z0-9]+(.)?/g, (_, c) => (c ? c.toUpperCase() : '')).replace(/^./, (c) => c.toUpperCase()).replace(/^(\d)/, '_$1');
+const singular = (s) => s.replace(/ies$/i, 'y').replace(/([^s])s$/i, '$1');
+// jsonToTs turns sample JSON into TypeScript interfaces. Objects in the same array are merged;
+// keys missing from some of them become optional (?). Returns {out} or {error, line, col}.
+export function jsonToTs(text, rootName = 'Root') {
+  const p = jsonParse(text);
+  if (p.error) return p;
+  const decls = [], used = new Set();
+  const name = (want) => {
+    const base = pascal(want) || 'Item';
+    let n = base, i = 2;
+    while (used.has(n)) n = base + i++;
+    used.add(n);
+    return n;
+  };
+  const typeOf = (vals, hint) => {
+    const kinds = new Set(), arrays = [], objects = [];
+    for (const v of vals) {
+      if (v === null) kinds.add('null');
+      else if (Array.isArray(v)) arrays.push(v);
+      else if (typeof v === 'object') objects.push(v);
+      else kinds.add(typeof v === 'bigint' ? 'number' : typeof v);
+    }
+    const out = [...kinds].filter((k) => k !== 'null');
+    if (objects.length) out.unshift(iface(objects, hint));
+    if (arrays.length) {
+      const items = arrays.flat();
+      const t = items.length ? typeOf(items, singular(hint) === hint ? hint + 'Item' : singular(hint)) : 'unknown';
+      out.push(/[ |]/.test(t) ? `(${t})[]` : t + '[]');
+    }
+    if (kinds.has('null')) out.push('null');
+    return out.join(' | ') || 'unknown';
+  };
+  const iface = (objects, hint) => {
+    const keys = [...new Set(objects.flatMap(Object.keys))];
+    if (!keys.length) return 'Record<string, unknown>';
+    const n = name(hint), at = decls.push('') - 1; // reserve the slot so parents print before children
+    const lines = keys.map((k) => {
+      const have = objects.filter((o) => Object.hasOwn(o, k));
+      const key = /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
+      return `  ${key}${have.length < objects.length ? '?' : ''}: ${typeOf(have.map((o) => o[k]), k)};`;
+    });
+    decls[at] = `export interface ${n} {\n${lines.join('\n')}\n}`;
+    return n;
+  };
+  const root = pascal(rootName) || 'Root';
+  const v = p.value;
+  if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length) {
+    typeOf([v], root); // the root interface takes the first slot
+  } else {
+    used.add(root);
+    decls.unshift(`export type ${root} = ${typeOf([v], root)};`);
+  }
+  return { out: decls.join('\n\n') + '\n' };
+}
+
+// ---- Number bases ----
+const PREFIX = { '0x': 16, '0b': 2, '0o': 8 };
+const digitsOk = (s, base) => s.length > 0 && [...s].every((c) => { const d = parseInt(c, 36); return !Number.isNaN(d) && d < base; });
+// baseParse reads a whole number of any size in base 2-36. Spaces, _ and , are ignored, and a
+// 0x / 0b / 0o prefix is used when the digits don't fit the chosen base. Returns a BigInt or throws.
+export function baseParse(input, base = 10) {
+  let s = input.trim().toLowerCase().replace(/[\s_,]/g, '');
+  const neg = s[0] === '-';
+  if (neg || s[0] === '+') s = s.slice(1);
+  if (!s) throw new Error('Type a number.');
+  if (s.length > 4000) throw new Error('That number is too long (4,000 digits at most).');
+  if (!digitsOk(s, base) && PREFIX[s.slice(0, 2)]) { base = PREFIX[s.slice(0, 2)]; s = s.slice(2); }
+  const bad = [...s].find((c) => { const d = parseInt(c, 36); return Number.isNaN(d) || d >= base; });
+  if (bad !== undefined || !s) throw new Error(bad === undefined ? 'Type a number after the prefix.' : `"${bad}" is not a base-${base} digit.`);
+  const B = BigInt(base);
+  let n = 0n;
+  for (const c of s) n = n * B + BigInt(parseInt(c, 36));
+  return neg ? -n : n;
+}
+export const baseFormat = (n, base) => (n < 0n ? '-' + (-n).toString(base) : n.toString(base));

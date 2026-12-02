@@ -16,7 +16,6 @@ import (
 	"livetype/internal/room"
 	"livetype/internal/store"
 	"livetype/internal/ws"
-	"livetype/web"
 )
 
 func main() {
@@ -97,10 +96,9 @@ func main() {
 
 func routes(mgr *room.Manager, wsh *ws.Handler, g *guard) *http.ServeMux {
 	mux := http.NewServeMux()
-	static := http.FileServerFS(web.FS)
-	mux.Handle("GET /css/", static)
-	mux.Handle("GET /js/", static)
-	mux.Handle("GET /img/", static)
+	mux.HandleFunc("GET /css/", serveAsset)
+	mux.HandleFunc("GET /js/", serveAsset)
+	mux.HandleFunc("GET /img/", serveAsset)
 	mux.HandleFunc("GET /{$}", page("index.html"))
 	mux.HandleFunc("GET /privacy", page("privacy.html"))
 	mux.HandleFunc("GET /diff", diffHandler)
@@ -138,14 +136,6 @@ func routes(mgr *room.Manager, wsh *ws.Handler, g *guard) *http.ServeMux {
 		})
 	})
 	return mux
-}
-
-// page serves the same HTML for every room; the page's JS reads the room ID
-// from the path and finds out over the websocket whether the room exists.
-func page(name string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, web.FS, name)
-	}
 }
 
 func securityHeaders(next http.Handler) http.Handler {

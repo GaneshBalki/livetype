@@ -3,7 +3,7 @@
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile } from './common.js';
 import { codeView, paint, codeHtml } from './code.js';
-import { jsonFormat, jsonParse, jsonText, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool } from './toolcore.js';
+import { jsonFormat, jsonParse, jsonText, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool, password, passwordStrength, colorParse, colorFormats, contrast, jsonToTs, baseParse, baseFormat } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -632,6 +632,146 @@ const TOOLS = {
       box('Inspect a UUID', h('div', 'tl-pad', chk, info)),
     );
     gen(); inspect();
+  },
+
+  password() {
+    const KINDS = [['lower', 'a–z'], ['upper', 'A–Z'], ['digits', '0–9'], ['symbols', '!#$%']];
+    const s = { length: 16, lower: true, upper: true, digits: true, symbols: true, plain: false, count: 1, ...saved };
+    const o = out();
+    const len = h('input', 'tl-range'); len.type = 'range'; len.min = 4; len.max = 64; len.value = s.length; len.setAttribute('aria-label', 'Length');
+    const lenOut = h('b', 'tl-len');
+    const count = h('input', 'tl-field tl-num'); count.type = 'number'; count.min = 1; count.max = 50; count.value = s.count;
+    const meter = h('span', 'small tl-stat');
+    const opts = () => ({ length: s.length, sets: KINDS.map(([k]) => k).filter((k) => s[k]), plain: s.plain });
+    const gen = () => {
+      s.length = +len.value; lenOut.textContent = s.length;
+      s.count = Math.min(50, Math.max(1, parseInt(count.value, 10) || 1)); count.value = s.count; save(s);
+      if (!opts().sets.length) { meter.textContent = ''; return o.error('Choose at least one kind of character.'); }
+      o.set(Array.from({ length: s.count }, () => password(opts())).join('\n'));
+      const st = passwordStrength(opts());
+      meter.textContent = `${st.label} · ${st.bits} bits`;
+      meter.className = 'small tl-stat ' + (st.bits < 65 ? 'bad' : 'ok');
+      root.querySelector('.tl-box-title').textContent = s.count > 1 ? 'Passwords' : 'Password';
+    };
+    len.addEventListener('input', gen);
+    count.addEventListener('change', gen);
+    root.append(
+      bar(h('label', 'opt tl-len-wrap', 'Length ', len, lenOut), h('label', 'opt', 'How many ', count), grow(), button('Generate again', gen, 'primary sm')),
+      bar(...KINDS.map(([k, label]) => check(label, s[k], (v) => { s[k] = v; gen(); })),
+        check('Avoid look-alikes (I l 1 O 0)', s.plain, (v) => { s.plain = v; gen(); })),
+      h('div', 'tl-pw', box('Password', o.el, meter, copyBtn(() => o.text))),
+    );
+    gen();
+  },
+
+  color() {
+    const s = { text: '#16794a', ...saved };
+    const input = h('input', 'tl-field tl-mono'); input.value = s.text; input.spellcheck = false;
+    input.placeholder = '#16794a, rgb(22, 121, 74), hsl(152, 69%, 28%) or teal';
+    input.setAttribute('aria-label', 'Color');
+    const pick = h('input', 'tl-color'); pick.type = 'color'; pick.setAttribute('aria-label', 'Pick a color');
+    const sw = h('div', 'tl-swatch', h('span', 'tl-sw-w', 'Aa white'), h('span', 'tl-sw-b', 'Aa black'));
+    const res = h('div');
+    // Color names (teal, tomato…): the browser's canvas knows them all. An invalid value is ignored,
+    // so it is a name only if two different starting colors both change to the same result.
+    const ctx = document.createElement('canvas').getContext('2d');
+    const named = (t) => { ctx.fillStyle = '#000'; ctx.fillStyle = t; const a = ctx.fillStyle; ctx.fillStyle = '#fff'; ctx.fillStyle = t; return a === ctx.fillStyle ? a : null; };
+    const grade = (r) => (r >= 7 ? 'AAA, any text' : r >= 4.5 ? 'AA, any text' : r >= 3 ? 'large text only' : 'too low for text');
+    const run = () => {
+      s.text = input.value; save(s);
+      const t = s.text.trim();
+      sw.hidden = true;
+      if (!t) return res.replaceChildren(emptyNote('Type or pick a color to see it as HEX, RGB and HSL.'));
+      const c = colorParse(t) || (named(t) && colorParse(named(t)));
+      if (!c) return res.replaceChildren(h('p', 'tl-err', 'This is not a color. Try #16794a, rgb(22, 121, 74), hsl(152, 69%, 28%) or a name like teal.'));
+      const f = colorFormats(c);
+      sw.hidden = false;
+      sw.style.setProperty('--sw', f.rgb);
+      pick.value = f.hex.slice(0, 7);
+      const w = contrast(c, { r: 255, g: 255, b: 255 }), k = contrast(c, { r: 0, g: 0, b: 0 });
+      res.replaceChildren(
+        box('Formats', rows([['HEX', f.hex], ['RGB', f.rgb], ['HSL', f.hsl]])),
+        box('Contrast as a background', rows([['White text', `${w}:1`, grade(w)], ['Black text', `${k}:1`, grade(k)]])),
+      );
+      for (const b of res.querySelectorAll('.tl-box:last-child .tl-row-copy')) b.remove(); // a ratio isn't worth copying
+    };
+    input.addEventListener('input', debounce(run));
+    pick.addEventListener('input', () => { input.value = pick.value; run(); });
+    root.append(
+      bar(pick, h('label', 'tl-field-wrap', input), example(() => { input.value = 'hsl(200, 80%, 45%)'; run(); }),
+        button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      sw, res,
+    );
+    run();
+  },
+
+  'json-ts'() {
+    const s = { text: '', root: 'Root', ...saved };
+    const input = area('Paste JSON', 14); input.value = s.text;
+    const o = out('typescript');
+    const rootIn = h('input', 'tl-field tl-mono tl-name'); rootIn.value = s.root; rootIn.spellcheck = false; rootIn.setAttribute('aria-label', 'Root type name');
+    const stat = h('span', 'muted small tl-stat');
+    const run = () => {
+      s.text = input.value; s.root = rootIn.value; save(s);
+      stat.textContent = ''; stat.className = 'muted small tl-stat';
+      if (!s.text.trim()) return o.empty('TypeScript types appear here.');
+      const r = jsonToTs(s.text, s.root.trim() || 'Root');
+      if (r.error) { stat.textContent = 'Invalid JSON'; stat.className = 'small tl-stat bad'; return o.error(r.line ? `Line ${r.line}, column ${r.col}: ${r.error}` : r.error); }
+      const n = (r.out.match(/^export /gm) || []).length;
+      stat.textContent = `${n} type${n === 1 ? '' : 's'}`;
+      o.set(r.out);
+    };
+    input.addEventListener('input', debounce(run, 200));
+    rootIn.addEventListener('input', debounce(run));
+    root.append(
+      bar(h('label', 'opt', 'Root name ', rootIn), grow(),
+        example(() => { input.value = jsonFormat(EXAMPLE_JSON).out; run(); }),
+        button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('JSON', input), box('TypeScript', o.el, stat, copyBtn(() => o.text))),
+    );
+    run();
+  },
+
+  'number-base'() {
+    const COMMON = { 2: 'Binary (2)', 8: 'Octal (8)', 10: 'Decimal (10)', 16: 'Hex (16)' };
+    const s = { text: '', from: '10', group: false, prefix: false, upper: false, ...saved };
+    const input = h('input', 'tl-field tl-mono'); input.value = s.text; input.spellcheck = false;
+    input.placeholder = 'Type a number, like 255, 0xff or 0b1010'; input.setAttribute('aria-label', 'Number');
+    const from = h('select');
+    for (const b of [2, 8, 10, 16]) from.append(new Option(COMMON[b], b));
+    for (let b = 2; b <= 36; b++) if (!COMMON[b]) from.append(new Option(`Base ${b}`, b));
+    from.value = s.from;
+    const res = h('div');
+    const group = (t, b) => {
+      const n = { 2: 4, 8: 3, 10: 3, 16: 4 }[b];
+      if (!s.group || !n) return t;
+      return t.replace(/[\da-z]+/i, (d) => d.replace(new RegExp(`\\B(?=(.{${n}})+$)`, 'g'), b === 10 ? ',' : ' '));
+    };
+    const run = () => {
+      s.text = input.value; s.from = from.value; save(s);
+      if (!s.text.trim()) return res.replaceChildren(emptyNote('Type a number to see it in binary, octal, decimal and hex.'));
+      let n;
+      try { n = baseParse(s.text, +s.from); } catch (e) { return res.replaceChildren(h('p', 'tl-err', e.message)); }
+      const show = (b, pre = '') => {
+        let t = group(baseFormat(n, b), b);
+        if (s.upper) t = t.toUpperCase();
+        return s.prefix && pre ? t.replace(/^-?/, (m) => m + pre) : t;
+      };
+      const bits = baseFormat(n < 0n ? -n : n, 2).length;
+      const list = [['Binary', show(2, '0b'), `${bits} bit${bits === 1 ? '' : 's'}`], ['Octal', show(8, '0o')], ['Decimal', show(10)], ['Hex', show(16, '0x')]];
+      if (!COMMON[s.from]) list.push([`Base ${s.from}`, show(+s.from)]);
+      res.replaceChildren(box('Result', rows(list)));
+    };
+    input.addEventListener('input', debounce(run));
+    from.addEventListener('change', run);
+    root.append(
+      bar(h('label', 'opt', 'From ', from), h('label', 'tl-field-wrap', input), example(() => { input.value = '0x1F4'; run(); }),
+        button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      bar(check('Group digits', s.group, (v) => { s.group = v; run(); }), check('Prefixes (0b, 0o, 0x)', s.prefix, (v) => { s.prefix = v; run(); }),
+        check('Upper case', s.upper, (v) => { s.upper = v; run(); })),
+      res,
+    );
+    run();
   },
 };
 

@@ -196,3 +196,48 @@ console.log('tools 4.8 ok');
   for (const s of ['with a friend we went', 'delete this later', 'select the best one', 'create a new account']) assert.equal(slug(s), null, s);
   console.log('tools 4.9.1 ok');
 }
+
+// 4.11: password, colour, JSON to TypeScript, number bases
+{
+  const T = await import('../js/toolcore.js');
+  // Password: right length, only chosen sets, at least one of each, look-alikes removed.
+  for (let i = 0; i < 200; i++) {
+    const p = T.password({ length: 12, sets: ['lower', 'digits', 'symbols'], plain: true });
+    assert.equal(p.length, 12);
+    assert.ok(/[a-z]/.test(p) && /\d/.test(p) && /[^a-z\d]/.test(p) && !/[A-Z]/.test(p) && !/[Il1O0o|]/.test(p), p);
+  }
+  assert.equal(T.password({ length: 2, sets: ['lower', 'upper', 'digits'] }).length, 2);
+  assert.throws(() => T.password({ sets: [] }), /at least one/);
+  assert.deepEqual(T.passwordStrength({ length: 16, sets: ['lower', 'upper', 'digits', 'symbols'] }), { bits: 104, label: 'Very strong' });
+  assert.equal(T.passwordStrength({ length: 8, sets: ['lower'] }).label, 'Weak');
+
+  // Colour
+  const fmt = (s) => { const c = T.colorParse(s); return c && T.colorFormats(c); };
+  assert.deepEqual(fmt('#f80'), { hex: '#ff8800', rgb: 'rgb(255, 136, 0)', hsl: 'hsl(32, 100%, 50%)' });
+  assert.deepEqual(fmt('rgb(22 121 74 / 50%)'), { hex: '#16794a80', rgb: 'rgba(22, 121, 74, 0.5)', hsl: 'hsla(152, 69%, 28%, 0.5)' });
+  assert.equal(fmt('hsla(0,100%,50%,.5)').hex, '#ff000080');
+  assert.equal(fmt('16794A').rgb, 'rgb(22, 121, 74)');
+  assert.equal(fmt('rgb(300, -5, 0)').hex, '#ff0000');
+  for (const bad of ['red', 'rgb(1,2)', '#12345', 'rgb(a,b,c)', '']) assert.equal(T.colorParse(bad), null, bad);
+  assert.equal(T.contrast(T.colorParse('#000'), T.colorParse('#fff')), 21);
+  assert.equal(T.detectPaste('#16794a')?.slug, 'color');
+  assert.equal(T.detectPaste('rgb(1, 2, 3)')?.slug, 'color');
+
+  // JSON to TypeScript
+  const ts = T.jsonToTs('{"id":1,"tags":["a"],"orders":[{"sku":"A","qty":2},{"sku":"B","gift":true}],"my-key":null,"mix":[1,"a"]}').out;
+  assert.equal(ts, 'export interface Root {\n  id: number;\n  tags: string[];\n  orders: Order[];\n  "my-key": null;\n  mix: (number | string)[];\n}\n\nexport interface Order {\n  sku: string;\n  qty?: number;\n  gift?: boolean;\n}\n');
+  assert.equal(T.jsonToTs('[1, 2]', 'ids').out, 'export type Ids = number[];\n');
+  assert.ok(T.jsonToTs('{"a":').error);
+
+  // Number bases
+  const b = (s, from, to) => T.baseFormat(T.baseParse(s, from), to);
+  assert.equal(b('0xff', 10, 2), '11111111');
+  assert.equal(b('0b1', 16, 10), '177'); // valid hex digits win over the prefix
+  assert.equal(b('-1_000', 10, 16), '-3e8');
+  assert.equal(b('18446744073709551615', 10, 16), 'ffffffffffffffff');
+  assert.equal(b('zz', 36, 10), '1295');
+  assert.throws(() => T.baseParse('12a'), /"a" is not a base-10 digit/);
+  assert.throws(() => T.baseParse('0x'), /after the prefix|not a base/);
+  assert.throws(() => T.baseParse('  '), /Type a number/);
+  console.log('tools 4.11 ok');
+}

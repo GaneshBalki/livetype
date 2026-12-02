@@ -4,6 +4,20 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.11.0] - 2026-12-02
+
+### Added
+
+- Four new tools: Password Generator, Color Converter, JSON to TypeScript and Number Base Converter. Each one has its own page, help guide and footer link, and everything runs in your browser.
+- Pasting a colour (like #16794a or rgb(22, 121, 74)) anywhere on the site now offers to open it in the Color Converter.
+
+### Changed
+
+- Pages load much faster on repeat visits. Styles, scripts and images are now cached by the browser and only downloaded again after a new release.
+- New share picture for links posted in chats and social media.
+- Live session pages: the host and viewer toolbars now use the same quiet icon buttons, empty panels ("No questions yet.", "Nobody yet.") sit in soft dashed boxes, and the download menu fades in.
+- "Recently used" on the home page shows three tools, so the row is always full.
+
 ## [4.10.0] - 2026-12-01
 
 ### Added
@@ -402,6 +416,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.11.0]: https://github.com/GaneshBalki/livetype/compare/v4.10.0...v4.11.0
 [4.10.0]: https://github.com/GaneshBalki/livetype/compare/v4.9.1...v4.10.0
 [4.9.1]: https://github.com/GaneshBalki/livetype/compare/v4.9.0...v4.9.1
 [4.9.0]: https://github.com/GaneshBalki/livetype/compare/v4.8.0...v4.9.0
