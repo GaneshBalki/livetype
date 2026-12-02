@@ -1,10 +1,11 @@
 import { showReplay } from './replay.js';
 import { parseCode } from './code.js';
-import { $, roomId, connect, makeEditor, makeToolbar, bindDownloads, floatReaction, renderQuestions, render as renderHtml, toast, copy, setStatus, plural } from './common.js';
+import { $, roomId, connect, makeEditor, makeToolbar, makeRail, bindDownloads, floatReaction, renderQuestions, render as renderHtml, toast, copy, setStatus, plural } from './common.js';
 
 const storageKey = `livetype:${roomId}`;
 const pre = $('text');
 const textarea = $('editor');
+makeRail('view');
 
 let viewerId = load();
 let connected = false;
@@ -32,6 +33,11 @@ const conn = connect({
 const editor = makeEditor(textarea, conn, () => toast('Text is over 200 KB. Changes are not being sent.'));
 const toolbar = makeToolbar(textarea, editor);
 textarea.before(toolbar.el);
+// While writing, the reading actions (copy, replay, download) join the toolbar row, so there is one bar, not two.
+const head = document.querySelector('.doc-head');
+const actions = document.createElement('span');
+actions.className = 'tool-actions';
+const reading = [$('copy-all'), $('replay-btn'), head.querySelector('.download')];
 
 function onMessage(m) {
   switch (m.type) {
@@ -92,6 +98,13 @@ function render() {
   pre.hidden = writing;
   textarea.hidden = !writing;
   toolbar.el.hidden = !writing;
+  if (writing !== (actions.parentNode === toolbar.el)) {
+    if (writing) { actions.append(...reading); toolbar.el.append(actions); } else { head.append(...reading); actions.remove(); }
+  }
+  head.hidden = writing;
+  $('write-note').textContent = writing
+    ? 'You have the pen. Type in the document, and press Stop writing when you are done.'
+    : 'Ask the host for the pen. When they approve, you can type in the document.';
   toolbar.setEnabled(writing);
 
   if (ended) setStatus('ended', 'Ended');

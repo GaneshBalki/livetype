@@ -22,23 +22,8 @@
 </header>
 <p id="ended" class="notice" hidden></p>
 <main class="host-main">
-  <section class="card share">
-    <div class="share-head">
-      <label for="viewer-link">Share the viewer link</label>
-      <details class="info">
-        <summary aria-label="About your host link" title="About your host link">i</summary>
-        <div class="info-pop">
-          <p>This page's address is your private host link. Keep it to yourself.</p>
-          <button type="button" id="copy-host" class="linkish">Copy host link</button>
-        </div>
-      </details>
-    </div>
-    <div class="copy-row">
-      <input id="viewer-link" readonly>
-      <button type="button" id="copy-viewer" class="primary icon-btn" aria-label="Copy viewer link" title="Copy viewer link"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
-    </div>
-  </section>
   <section class="card doc">
+    <button type="button" id="copy-all" class="sm icon-only" aria-label="Copy all" title="Copy all text"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
     <button type="button" id="replay-btn" class="sm" aria-label="Replay" title="Replay how this was typed"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="m10 9 5 3-5 3z"/></svg><span class="label">Replay</span></button>
     <details class="download"><summary aria-label="Download" title="Download"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></summary><div class="menu"><button type="button" id="dl-doc" class="sm">Word (.doc)</button><button type="button" id="dl-pdf" class="sm">PDF</button><button type="button" id="dl-src" class="sm" hidden></button></div></details>
     <div id="writer-banner" class="banner" hidden>
@@ -47,20 +32,43 @@
     </div>
     <div id="editor" class="text" contenteditable="false" role="textbox" aria-multiline="true" spellcheck="false" data-placeholder="Start typing…" aria-label="Your text"></div>
   </section>
-  <aside class="card requests" aria-labelledby="requests-title">
-    <h2 id="requests-title">Write requests <span id="request-count" class="count"></span></h2>
-    <ul id="requests"></ul>
-    <p id="no-requests" class="empty">No write requests.</p>
-    <h2 id="questions-title" class="sub">Questions <span id="question-count" class="count"></span></h2>
-    <p id="hands" class="hands" hidden><span aria-hidden="true">✋</span> <span id="hand-count"></span> <button type="button" id="lower-hands" class="linkish">Lower all</button></p>
-    <ul id="questions" class="questions" aria-labelledby="questions-title"></ul>
-    <p id="no-questions" class="empty">No questions yet.</p>
-  </aside>
-  <aside class="card watching" aria-labelledby="watching-title">
-    <h2 id="watching-title">Watching <span id="watch-count" class="count muted-count"></span></h2>
-    <ul id="watchers"></ul>
-    <p id="no-watchers" class="empty">Nobody yet. Share the viewer link.</p>
-  </aside>
+  <div id="drawer" class="drawer">
+    <section id="pane-share" class="pane share" aria-label="Share">
+      <div class="share-head">
+        <label for="viewer-link">Share the viewer link</label>
+        <details class="info">
+          <summary aria-label="About your host link" title="About your host link">i</summary>
+          <div class="info-pop">
+            <p>This page's address is your private host link. Keep it to yourself.</p>
+            <button type="button" id="copy-host" class="linkish">Copy host link</button>
+          </div>
+        </details>
+      </div>
+      <div class="copy-row">
+        <input id="viewer-link" readonly>
+        <button type="button" id="copy-viewer" class="primary icon-btn" aria-label="Copy viewer link" title="Copy viewer link"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+      </div>
+    </section>
+    <section id="pane-requests" class="pane requests" aria-labelledby="requests-title" hidden>
+      <h2 id="requests-title">Write requests <span id="request-count" class="count"></span></h2>
+      <ul id="requests"></ul>
+      <p id="no-requests" class="empty">No write requests.</p>
+      <h2 id="questions-title" class="sub">Questions <span id="question-count" class="count"></span></h2>
+      <p id="hands" class="hands" hidden><span aria-hidden="true">✋</span> <span id="hand-count"></span> <button type="button" id="lower-hands" class="linkish">Lower all</button></p>
+      <ul id="questions" class="questions" aria-labelledby="questions-title"></ul>
+      <p id="no-questions" class="empty">No questions yet.</p>
+    </section>
+    <section id="pane-watching" class="pane watching" aria-labelledby="watching-title" hidden>
+      <h2 id="watching-title">Watching <span id="watch-count" class="count muted-count"></span></h2>
+      <ul id="watchers"></ul>
+      <p id="no-watchers" class="empty">Nobody yet. Share the viewer link.</p>
+    </section>
+  </div>
+  <nav class="rail" aria-label="Panels">
+    <button type="button" class="rail-btn" aria-controls="pane-share" aria-expanded="false" aria-label="Share link" data-tip="Share link"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
+    <button type="button" class="rail-btn" aria-controls="pane-requests" aria-expanded="false" aria-label="Requests and questions" data-tip="Requests and questions" data-badge="#request-count,#question-count"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="rail-badge" aria-hidden="true"></span></button>
+    <button type="button" class="rail-btn" aria-controls="pane-watching" aria-expanded="false" aria-label="Watching" data-tip="Watching" data-badge="#watch-count" data-quiet><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span class="rail-badge" aria-hidden="true"></span></button>
+  </nav>
 </main>
 <div id="toast" class="toast" role="status" hidden></div>
 </body>

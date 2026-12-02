@@ -208,6 +208,121 @@ const TOGGLES = [
 ];
 
 // makeToolbar returns a Word-style font toolbar that formats the selection in el.
+let ddCount = 0;
+// A flat dropdown: a button plus a listbox with a check on the current item.
+// It acts like a <select> to the rest of the code (.value, 'change' event).
+// The list lives in <body> (or `into`) with fixed position, so the toolbar's
+// horizontal scroll on phones never clips it.
+export function dropdown(label, options, onChange, into = document.body) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'tool dd';
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-haspopup', 'listbox');
+  b.setAttribute('aria-expanded', 'false');
+  b.innerHTML = '<span class="dd-val"></span><svg class="icon dd-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const list = document.createElement('div');
+  list.className = 'dd-menu';
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', label);
+  list.tabIndex = -1;
+  list.hidden = true;
+  const id = `dd${++ddCount}`;
+  const items = options.map(([value, text], i) => {
+    const o = document.createElement('div');
+    o.id = `${id}-${i}`;
+    o.className = 'dd-opt';
+    o.setAttribute('role', 'option');
+    o.dataset.value = value;
+    o.innerHTML = '<span></span><svg class="icon dd-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17 19 7"/></svg>';
+    o.firstChild.textContent = text;
+    o.addEventListener('mousedown', (e) => e.preventDefault());
+    o.addEventListener('click', () => pick(value));
+    return o;
+  });
+  list.append(...items);
+  into.append(list); // a modal <dialog> passes itself: the page behind it is inert
+  let cur = '', active = 0;
+  const idx = (v) => Math.max(0, items.findIndex((o) => o.dataset.value === String(v)));
+  Object.defineProperty(b, 'value', {
+    get: () => cur,
+    set(v) {
+      cur = String(v);
+      const i = idx(cur);
+      b.firstChild.textContent = items[i].firstChild.textContent;
+      items.forEach((o, j) => o.setAttribute('aria-selected', j === i));
+    },
+  });
+  b.value = options[0][0];
+  const move = (i) => {
+    items[active].classList.remove('active');
+    active = (i + items.length) % items.length;
+    items[active].classList.add('active');
+    list.setAttribute('aria-activedescendant', items[active].id);
+    items[active].scrollIntoView({ block: 'nearest' });
+  };
+  const place = () => {
+    const r = b.getBoundingClientRect(), w = Math.max(r.width, 168);
+    const below = innerHeight - r.bottom - 12, above = r.top - 12;
+    const up = below < 200 && above > below;
+    list.style.maxHeight = `${Math.min(480, up ? above : below)}px`;
+    list.style.minWidth = `${w}px`;
+    list.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+    list.style.top = up ? 'auto' : `${r.bottom + 4}px`;
+    list.style.bottom = up ? `${innerHeight - r.top + 4}px` : 'auto';
+  };
+  const open = () => {
+    for (const m of document.querySelectorAll('.dd-menu:not([hidden])')) m.dispatchEvent(new Event('dd-close'));
+    list.hidden = false;
+    b.setAttribute('aria-expanded', 'true');
+    place();
+    move(idx(cur));
+    list.focus({ preventScroll: true });
+  };
+  const close = (refocus) => {
+    if (list.hidden) return;
+    list.hidden = true;
+    b.setAttribute('aria-expanded', 'false');
+    if (refocus) b.focus({ preventScroll: true });
+  };
+  function pick(v) {
+    close(false);
+    if (String(v) === cur) return;
+    b.value = v;
+    onChange(cur);
+  }
+  list.addEventListener('dd-close', () => close(false));
+  b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the editor's selection
+  b.addEventListener('click', () => (list.hidden ? open() : close(true)));
+  b.addEventListener('keydown', (e) => {
+    if (['ArrowDown', 'ArrowUp'].includes(e.key)) e.preventDefault(), open();
+  });
+  b.addEventListener('change', () => onChange(b.value)); // code may set .value and fire 'change', as with a <select>
+  list.addEventListener('keydown', (e) => {
+    const k = e.key;
+    if (k === 'ArrowDown') move(active + 1);
+    else if (k === 'ArrowUp') move(active - 1);
+    else if (k === 'Home') move(0);
+    else if (k === 'End') move(items.length - 1);
+    else if (k === 'Enter' || k === ' ') pick(items[active].dataset.value);
+    else if (k === 'Escape') close(true);
+    else if (k === 'Tab') return close(false);
+    else if (k.length === 1) { // type-ahead: the next item starting with that letter
+      const t = (o) => o.textContent.toLowerCase().startsWith(k.toLowerCase());
+      const n = items.findIndex((o, j) => j > active && t(o));
+      const f = n >= 0 ? n : items.findIndex(t);
+      if (f >= 0) move(f);
+    } else return;
+    e.preventDefault();
+  });
+  list.addEventListener('focusout', (e) => { if (!list.contains(e.relatedTarget) && e.relatedTarget !== b) close(false); });
+  document.addEventListener('pointerdown', (e) => { if (!list.contains(e.target) && !b.contains(e.target)) close(false); });
+  addEventListener('resize', () => close(false));
+  document.addEventListener('scroll', (e) => { if (e.target !== list) close(false); }, true);
+  return b;
+}
+
 export function makeToolbar(el, editor) {
   const bar = document.createElement('div');
   bar.className = 'toolbar';
@@ -219,7 +334,8 @@ export function makeToolbar(el, editor) {
   let saved = null;
   document.addEventListener('selectionchange', () => {
     const sel = getSelection();
-    if (sel.rangeCount && el.contains(sel.anchorNode)) saved = sel.getRangeAt(0).cloneRange(); // a copy: the live range follows focus into the select
+    if (!sel.rangeCount || !el.contains(sel.anchorNode)) return; // text clicked elsewhere (side panel) must not change the toolbar
+    saved = sel.getRangeAt(0).cloneRange(); // a copy: the live range follows focus into the dropdown
     sync();
   });
   // Highlight is written as a style attribute (by the command, or by typing
@@ -248,8 +364,8 @@ export function makeToolbar(el, editor) {
     sync();
   }
 
-  const font = select('Font', FONTS.map((f) => [f, f]), (v) => exec('fontName', FONT_STACKS[v] || v));
-  const size = select('Font size', SIZES.map((px, i) => [i + 1, px]), (v) => exec('fontSize', v));
+  const font = dropdown('Font', FONTS.map((f) => [f, f]), (v) => exec('fontName', FONT_STACKS[v] || v));
+  const size = dropdown('Font size', SIZES.map((px, i) => [i + 1, px]), (v) => exec('fontSize', v));
   size.value = 3;
   const level = () => Number(document.queryCommandValue('fontSize')) || 3;
   const grow = tool('<span>A<sup>+</sup></span>', 'Increase font size', () => exec('fontSize', Math.min(7, level() + 1)));
@@ -306,7 +422,7 @@ export function makeToolbar(el, editor) {
     g.append(...kids);
     return g;
   };
-  const mode = select('Text or code', [['', 'Text'], ...Object.entries(LANGS).map(([id, l]) => [id, l.name])], (v) => editor.setMode(v));
+  const mode = dropdown('Text or code', [['', 'Text'], ...Object.entries(LANGS).map(([id, l]) => [id, l.name])], (v) => editor.setMode(v));
   mode.classList.add('mode');
   const formats = [group(font, size, grow, shrink), group(...toggles), group(...highlight, ...fg)];
   bar.append(group(mode), ...formats);
@@ -335,16 +451,6 @@ export function makeToolbar(el, editor) {
     return b;
   }
 
-  function select(label, options, onChange) {
-    const s = document.createElement('select');
-    s.className = 'tool';
-    s.title = label;
-    s.setAttribute('aria-label', label);
-    for (const [value, text] of options) s.add(new Option(text, value));
-    s.addEventListener('change', () => onChange(s.value));
-    return s;
-  }
-
   // A button that applies the current color, plus a picker that changes it.
   function color(html, label, initialColor, apply) {
     const picker = document.createElement('input');
@@ -371,6 +477,79 @@ export function makeToolbar(el, editor) {
       for (const c of bar.querySelectorAll('.tool-group :is(button, select, input)')) c.disabled = !on;
     },
   };
+}
+
+// ---------- side rail ----------
+
+// makeRail wires the icon rail next to the document: each icon slides its
+// panel open in the drawer; clicking it again (or Esc) slides it shut.
+// Icons with data-badge show a count summed from those elements (a list
+// counts its items; anything else its number) and pulse when it grows
+// while the panel is shut. The open panel is remembered per page type.
+export function makeRail(page) {
+  const rail = document.querySelector('.rail');
+  const main = rail.parentElement;
+  const btns = [...rail.querySelectorAll('.rail-btn')];
+  const pane = (b) => document.getElementById(b.getAttribute('aria-controls'));
+  const key = `livetype:pane:${page}`;
+  const phone = matchMedia('(max-width: 640px)');
+  let open = '';
+  const show = (id, remember = true) => {
+    open = id;
+    for (const b of btns) {
+      const on = b.getAttribute('aria-controls') === id;
+      b.setAttribute('aria-expanded', on);
+      if (id) pane(b).hidden = !on; // shutting keeps the panel in place while it slides away
+      if (on) b.classList.remove('ping');
+    }
+    main.classList.toggle('drawer-open', !!id);
+    if (remember) try { localStorage.setItem(key, id || '-'); } catch {}
+  };
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch {}
+  const first = btns[0].getAttribute('aria-controls');
+  show(phone.matches ? '' : saved === '-' ? '' : btns.some((b) => b.getAttribute('aria-controls') === saved) ? saved : first, false);
+  // Opening without the slide on first paint, then animate from here on.
+  requestAnimationFrame(() => requestAnimationFrame(() => main.classList.add('rail-ready')));
+
+  for (const b of btns) {
+    b.addEventListener('click', () => show(open === b.getAttribute('aria-controls') ? '' : b.getAttribute('aria-controls')));
+    if (b.dataset.on) { // a dot while something in the panel is going on (waiting, writing)
+      const on = () => b.classList.toggle('on', !!document.querySelector(b.dataset.on));
+      new MutationObserver(on).observe(pane(b), { attributes: true, subtree: true, attributeFilter: ['hidden'] });
+      on();
+    }
+    if (!b.dataset.badge) continue;
+    const sources = b.dataset.badge.split(',').map((s) => document.querySelector(s)).filter(Boolean);
+    const badge = b.querySelector('.rail-badge');
+    let last = 0;
+    const count = () => {
+      const n = sources.reduce((t, el) => t + (el.tagName === 'UL' ? el.children.length : parseInt(el.textContent, 10) || 0), 0);
+      badge.textContent = n || '';
+      b.setAttribute('aria-label', `${b.dataset.tip}${n ? ` (${n})` : ''}`);
+      if (n > last && open !== b.getAttribute('aria-controls') && !b.hasAttribute('data-quiet')) {
+        b.classList.remove('ping');
+        void b.offsetWidth; // restart the animation
+        b.classList.add('ping');
+      }
+      last = n;
+    };
+    const mo = new MutationObserver(count);
+    for (const el of sources) mo.observe(el, { childList: true, subtree: true, characterData: true });
+    count();
+  }
+  // Esc inside the drawer or rail shuts it and returns focus to its icon.
+  main.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !open || !e.target.closest('.drawer, .rail') || e.target.closest('.dd-menu, details[open]')) return;
+    const b = btns.find((x) => x.getAttribute('aria-controls') === open);
+    show('');
+    b.focus();
+  });
+  // On phones the drawer is a sheet over the page: a tap outside shuts it.
+  document.addEventListener('pointerdown', (e) => {
+    if (phone.matches && open && !e.target.closest('.drawer, .rail, .dd-menu, .toast')) show('');
+  });
+  return { show };
 }
 
 // ---------- downloads ----------
