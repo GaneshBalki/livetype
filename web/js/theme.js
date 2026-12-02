@@ -117,7 +117,7 @@
     const at = document.querySelector(home ? '.home-tools .tl-cards' : '.tl-index .tl-cards-group');
     if (!at || !list.length) return;
     const cards = [...document.querySelectorAll('.tl-card')];
-    const picks = list.map((p) => cards.find((c) => c.getAttribute('href') === p)).filter(Boolean);
+    const picks = list.map((p) => cards.find((c) => c.getAttribute('href') === p)).filter(Boolean).slice(0, home ? 3 : 4); // one full row
     if (!picks.length) return;
     const sec = document.createElement('section');
     sec.className = 'tl-cards-group tl-recent';

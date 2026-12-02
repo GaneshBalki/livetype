@@ -5,8 +5,6 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-
-	"livetype/web"
 )
 
 // Tools: small developer tools at /tools/{slug}. Each runs in the browser
@@ -95,6 +93,24 @@ var tools = []*tool{
 			{"Options:", "UPPER or lower keywords, 2 or 4 spaces or tabs, or Minify to one line."},
 			{"Private:", "queries are formatted in your browser and never uploaded."},
 		}},
+	{Slug: "color", Name: "Color Converter", Group: "Code", Icon: "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11zM9 15a3 3 0 0 0 3 3",
+		Title: "Color Converter – HEX, RGB and HSL, Online | DevShire",
+		Desc:  "Convert colors between HEX, RGB and HSL, with transparency and CSS color names, and check contrast with white and black text. Runs in your browser.",
+		Blurb: "Convert HEX, RGB and HSL, and check text contrast.",
+		Help: []help{
+			{"Any format:", "type #16794a, rgb(22 121 74), hsl(152, 69%, 28%) or a name like teal, or use the picker."},
+			{"Transparency:", "8-digit HEX and rgba/hsla keep their alpha."},
+			{"Contrast:", "see if white or black text is readable on the color (WCAG AA and AAA)."},
+		}},
+	{Slug: "json-ts", Name: "JSON to TypeScript", Group: "Code", Icon: "M3 3h18v18H3zM7 11h6M10 11v7M20 11.5a2.5 2.5 0 0 0-4 .5c0 2.5 4 1.5 4 4a2.5 2.5 0 0 1-4 .5",
+		Title: "JSON to TypeScript – Interfaces from JSON, Online | DevShire",
+		Desc:  "Paste JSON and get TypeScript interfaces. Objects in arrays are merged, and fields missing from some of them become optional. Runs in your browser.",
+		Blurb: "Turn sample JSON into TypeScript interfaces.",
+		Help: []help{
+			{"Nested objects:", "each one gets its own interface, named after its key."},
+			{"Arrays:", "all items are merged into one type; a field missing from some items is marked optional (?)."},
+			{"Root name:", "choose the name of the top type, such as User or ApiResponse."},
+		}},
 	{Slug: "uuid", Name: "UUID Generator", Group: "Data", Icon: "M3 5h18v14H3zM7 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 16c.6-1.6 1.8-2.4 3-2.4s2.4.8 3 2.4M14 10h4M14 14h3",
 		Title: "UUID Generator – v4 and v7, Bulk, Online | DevShire",
 		Desc:  "Generate random v4 or time-ordered v7 UUIDs, one or thousands at once, and check any UUID's version and time. Runs in your browser.",
@@ -139,6 +155,24 @@ var tools = []*tool{
 			{"All at once:", "every hash updates as you type. Text is hashed as UTF-8."},
 			{"Compare:", "paste a hash you expect and the matching row turns green."},
 			{"No MD5:", "MD5 is broken and browsers don't include it; use SHA-256."},
+		}},
+	{Slug: "password", Name: "Password Generator", Group: "Encode", Icon: "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2",
+		Title: "Password Generator – Strong and Random, Online | DevShire",
+		Desc:  "Generate strong random passwords in your browser. Choose the length and characters, skip look-alikes and see the strength. Nothing leaves your device.",
+		Blurb: "Make strong random passwords that never leave your device.",
+		Help: []help{
+			{"Secure:", "uses your browser's cryptographic random generator, not Math.random."},
+			{"Your rules:", "4 to 64 characters, with at least one of each kind you choose."},
+			{"Look-alikes:", "leave out I, l, 1, O and 0 for passwords you have to read or type."},
+		}},
+	{Slug: "number-base", Name: "Number Base Converter", Group: "Encode", Icon: "M5 4h2v7M5 11h4M15 4a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0V6a2 2 0 0 1 2-2zM15 13h2v7M15 20h4M7 13a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2z",
+		Title: "Number Base Converter – Binary, Hex, Decimal, Octal | DevShire",
+		Desc:  "Convert numbers between binary, octal, decimal, hex and any base from 2 to 36. Works with very large numbers and 0x, 0b and 0o prefixes. Runs in your browser.",
+		Blurb: "Convert between binary, octal, decimal and hex.",
+		Help: []help{
+			{"Any size:", "numbers far beyond 64 bits convert exactly."},
+			{"Prefixes:", "0x, 0b and 0o are understood, and spaces, commas and _ are ignored."},
+			{"Any base:", "from 2 to 36, with optional digit grouping and upper case."},
 		}},
 	{Slug: "regex", Name: "Regex Tester", Group: "Text", Icon: "M17 3v10M12.7 5.5l8.6 5M12.7 10.5l8.6-5M4 21a2 2 0 1 0 0-.01",
 		Title: "Regex Tester – Test Regular Expressions Online | DevShire",
@@ -198,8 +232,8 @@ type toolPage struct {
 }
 
 var (
-	toolTmpl = template.Must(template.ParseFS(web.FS, "tool.html"))
-	diffTmpl = template.Must(template.ParseFS(web.FS, "tool.html", "diff.html")).Lookup("diff.html")
+	toolTmpl = parseTmpl("tool.html")
+	diffTmpl = parseTmpl("tool.html", "diff.html").Lookup("diff.html")
 )
 
 func toolHandler(w http.ResponseWriter, r *http.Request) {
