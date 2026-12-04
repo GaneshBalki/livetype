@@ -1,9 +1,11 @@
 import { showReplay } from './replay.js';
-import { $, roomId, connect, makeEditor, makeToolbar, bindDownloads, floatReaction, renderQuestions, toast, copy, setStatus, plural } from './common.js';
+import { parseCode } from './code.js';
+import { $, roomId, connect, makeEditor, makeToolbar, makeRail, bindDownloads, floatReaction, renderQuestions, toast, copy, setStatus, plural } from './common.js';
 
 const hostKey = new URLSearchParams(location.hash.slice(1)).get('k');
 const viewerUrl = `${location.origin}/v/${encodeURIComponent(roomId)}`;
 let ended = false;
+const rail = makeRail('host');
 
 $('viewer-link').value = viewerUrl;
 $('copy-viewer').addEventListener('click', () => copy(viewerUrl));
@@ -34,9 +36,10 @@ function start() {
   $('editor').before(toolbar.el);
   const actions = document.createElement('span');
   actions.className = 'tool-actions'; // not a tool-group, so they stay usable while a viewer holds the pen
-  actions.append($('replay-btn'), document.querySelector('.download'));
+  actions.append($('copy-all'), $('replay-btn'), document.querySelector('.download'));
   toolbar.el.append(actions); // right end of the toolbar
   $('replay-btn').addEventListener('click', () => conn.send({ type: 'history' }));
+  $('copy-all').addEventListener('click', () => copy(parseCode(editor.text)?.code ?? $('editor').innerText));
 
   bindDownloads(() => $('editor').innerHTML, editor);
 
@@ -155,6 +158,8 @@ function start() {
       const approve = button('Approve', 'primary sm', () => {
         editor.flush(); // our last keystrokes reach the server before the pen moves
         conn.send({ type: 'grant', viewerId });
+        // the pen has moved: slide the panel away unless something else in it still needs the host
+        if (list.length === 1 && !$('questions').querySelector('input')) rail.show('', false);
       });
       const deny = button('Deny', 'sm', () => conn.send({ type: 'deny', viewerId }));
       li.append(label, approve, deny);

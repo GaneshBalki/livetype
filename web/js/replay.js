@@ -3,6 +3,7 @@
 // plays it back in a dialog.
 
 import { render } from './sanitize.js';
+import { dropdown } from './common.js';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -88,11 +89,14 @@ function makeDialog() {
       <button type="button" class="primary sm replay-play" aria-label="Play">▶</button>
       <input type="range" class="replay-seek" min="0" step="1" value="0" aria-label="Timeline">
       <span class="replay-time"></span>
-      <select class="replay-speed" aria-label="Playback speed">${SPEEDS.map((s) => `<option value="${s}"${s === 1 ? ' selected' : ''}>${s}×</option>`).join('')}</select>
     </div>
     <p class="replay-note">Pauses longer than 2 seconds are shortened.</p>`;
   document.body.append(el);
   const q = (c) => el.querySelector(c);
+  const speed = dropdown('Playback speed', SPEEDS.map((s) => [s, `${s}×`]), () => {}, el); // read each frame
+  speed.classList.add('replay-speed');
+  speed.value = 1;
+  q('.replay-time').after(speed);
   const text = q('.replay-text');
   const seek = q('.replay-seek');
   const play = q('.replay-play');

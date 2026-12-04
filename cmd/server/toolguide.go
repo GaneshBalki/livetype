@@ -220,6 +220,24 @@ var guides = map[string]*guide{
 			{"Why avoid look-alike characters?", "I, l and 1, or O and 0, are easy to confuse when you read a password aloud or type it from paper. Leaving them out costs only a little strength."},
 		},
 	},
+	"timezone": {
+		About: []string{
+			"Convert a date and time from one time zone to many cities at once. Search for any of the 400+ time zones by city, by country, or by a short name such as PST, EST or IST. Daylight saving time is worked out for the exact date you pick, so a call in March or November shows the right hour in every city.",
+			"The meeting planner lays out the whole day for each city, hour by hour. Working hours (9:00 to 18:00) are green, and the bottom row shows the hours when everyone is at work, so you can pick a call time that suits the whole team.",
+		},
+		Steps: []string{
+			"Pick the date and time, and the city or time zone it is in.",
+			"Add the cities you want to compare. Remove any you don't need.",
+			"Read the time in each city, or click an hour in the planner to try another time. Copy one time or all of them.",
+		},
+		FAQ: []faq{
+			{"What time is it in another city?", "Click Now, then add the city. The list shows the current time there, its UTC offset and how many hours it is ahead of or behind you."},
+			{"Does it handle daylight saving time?", "Yes. Offsets come from your browser's time zone database for the exact date you pick. If a time does not exist because the clocks go forward, or happens twice because they go back, the tool says so."},
+			{"How do I find a meeting time for teams in different countries?", "Add every team's city. The meeting planner shows each city's working hours in green, and the Everyone row marks the hours when all of them are at work."},
+			{"Why does India show half an hour?", "India is 5 hours 30 minutes ahead of UTC, and a few places, such as Nepal, are 45 minutes off the hour. The tool shows these offsets exactly."},
+			{"Is my data sent anywhere?", private},
+		},
+	},
 	"number-base": {
 		About: []string{
 			"Convert whole numbers between binary, octal, decimal and hexadecimal, or any base from 2 to 36. Numbers of any size convert exactly, far beyond the 64-bit limit of most calculators.",

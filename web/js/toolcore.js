@@ -485,6 +485,8 @@ function typed(s) {
   return s;
 }
 export function csvToJson(text, { delim = guessDelim(text), types = true } = {}) {
+  // JSON pasted into the CSV side would come out as junk rows; say what happened instead.
+  if (/^\s*[[{]/.test(text)) { try { JSON.parse(text); return { error: 'This is JSON, not CSV. Choose JSON → CSV above to convert it.' }; } catch { /* not JSON: read it as CSV */ } }
   let rows;
   try { rows = csvRows(text, delim); } catch (e) { return { error: e.message }; }
   if (!rows.length) return { error: 'No rows found.' };
@@ -989,3 +991,118 @@ export function baseParse(input, base = 10) {
   return neg ? -n : n;
 }
 export const baseFormat = (n, base) => (n < 0n ? '-' + (-n).toString(base) : n.toString(base));
+
+// ---- time zones: Intl does the daylight-saving maths; nothing is bundled ----
+const TZ_FMT = new Map();
+function tzParts(zone, ms) {
+  let f = TZ_FMT.get(zone);
+  if (!f) TZ_FMT.set(zone, (f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', weekday: 'short' })));
+  const p = {};
+  for (const { type, value } of f.formatToParts(ms)) p[type] = type === 'weekday' ? value : +value;
+  return p;
+}
+export const tzValid = (zone) => { try { tzParts(zone, 0); return true; } catch { return false; } };
+// tzOffset: minutes ahead of UTC in `zone` at instant `ms` (Kolkata = 330).
+export function tzOffset(zone, ms) {
+  const p = tzParts(zone, ms);
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000) / 60000);
+}
+// tzLocal: wall-clock fields of instant `ms` in `zone`.
+export function tzLocal(zone, ms) {
+  const p = tzParts(zone, ms);
+  return { y: p.year, mo: p.month, d: p.day, h: p.hour, mi: p.minute, wd: p.weekday };
+}
+// tzToUtc: the instant when a zone's clock shows y-mo-d h:mi. In the spring-forward gap the
+// time does not exist and moves forward (2:30 → 3:30); in the autumn repeat the first one is used.
+export function tzToUtc(zone, y, mo, d, h, mi) {
+  const wall = Date.UTC(y, mo - 1, d, h, mi);
+  const before = tzOffset(zone, wall - 864e5), after = tzOffset(zone, wall + 864e5);
+  const ok = [before, after].map((o) => wall - o * 6e4).filter((t, i) => tzOffset(zone, t) === [before, after][i]);
+  if (ok.length === 2 && ok[0] !== ok[1]) return { ms: Math.min(...ok), note: 'repeat' };
+  if (ok.length) return { ms: ok[0], note: null };
+  return { ms: wall - before * 6e4, note: 'gap' };
+}
+// tzAbbr: a short name like IST, EST, BST or AEDT when one exists, else ''. Each English locale
+// knows a few (en-IN has IST, en-AU has AEDT), so ask each in turn.
+const ABBR_FMT = new Map();
+export function tzAbbr(zone, ms) {
+  for (const loc of ['en-US', 'en-GB', 'en-IN', 'en-AU']) {
+    const k = loc + zone;
+    if (!ABBR_FMT.has(k)) ABBR_FMT.set(k, new Intl.DateTimeFormat(loc, { timeZone: zone, timeZoneName: 'short' }));
+    const v = ABBR_FMT.get(k).formatToParts(ms).find((p) => p.type === 'timeZoneName')?.value || '';
+    if (/^[A-Z]{2,5}$/.test(v) && v !== 'UTC') return v;
+  }
+  return '';
+}
+const sign = (n) => (n < 0 ? '−' : '+');
+const hm = (m) => { m = Math.abs(m); return `${Math.floor(m / 60)}${m % 60 ? ':' + String(m % 60).padStart(2, '0') : ''}`; };
+export const tzOffsetText = (m) => (m ? `UTC${sign(m)}${hm(m)}` : 'UTC');
+export function tzDiffText(m) {
+  if (!m) return 'same time';
+  const a = Math.abs(m);
+  return `${sign(m)}${Math.floor(a / 60) ? Math.floor(a / 60) + 'h' : ''}${a % 60 ? (a >= 60 ? ' ' : '') + (a % 60) + 'm' : ''}`;
+}
+// Browsers still list some zones by their old names (Asia/Calcutta); show the current ones.
+const TZ_RENAMED = { Calcutta: 'Kolkata', Katmandu: 'Kathmandu', Saigon: 'Ho_Chi_Minh', Rangoon: 'Yangon', Kiev: 'Kyiv', Godthab: 'Nuuk', Faeroe: 'Faroe', Truk: 'Chuuk', Ponape: 'Pohnpei', Enderbury: 'Kanton' };
+export const tzName = (zone) => zone.replace(/[^/]+$/, (c) => TZ_RENAMED[c] || c);
+export const tzCity = (zone) => tzName(zone).split('/').pop().replace(/_/g, ' ');
+// tzCanon: the browser's own ID for a zone, so Asia/Kolkata and Asia/Calcutta count as one.
+const tzCanon = (zone) => new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
+// Common names people search for that are not in the zone IDs.
+export const TZ_ALIASES = {
+  India: 'Asia/Kolkata', Bengaluru: 'Asia/Kolkata', Bangalore: 'Asia/Kolkata', Mumbai: 'Asia/Kolkata', Delhi: 'Asia/Kolkata', 'New Delhi': 'Asia/Kolkata',
+  Chennai: 'Asia/Kolkata', Hyderabad: 'Asia/Kolkata', Pune: 'Asia/Kolkata', Calcutta: 'Asia/Kolkata', IST: 'Asia/Kolkata',
+  'San Francisco': 'America/Los_Angeles', Seattle: 'America/Los_Angeles', 'Silicon Valley': 'America/Los_Angeles', PST: 'America/Los_Angeles', PDT: 'America/Los_Angeles',
+  Boston: 'America/New_York', Washington: 'America/New_York', Miami: 'America/New_York', Atlanta: 'America/New_York', EST: 'America/New_York', EDT: 'America/New_York',
+  Dallas: 'America/Chicago', Austin: 'America/Chicago', Houston: 'America/Chicago', CST: 'America/Chicago', MST: 'America/Denver',
+  USA: 'America/New_York', Canada: 'America/Toronto', Brazil: 'America/Sao_Paulo', Mexico: 'America/Mexico_City',
+  UK: 'Europe/London', England: 'Europe/London', Manchester: 'Europe/London', Ireland: 'Europe/Dublin', GMT: 'UTC', UTC: 'UTC',
+  Germany: 'Europe/Berlin', Munich: 'Europe/Berlin', France: 'Europe/Paris', Spain: 'Europe/Madrid', Italy: 'Europe/Rome', Netherlands: 'Europe/Amsterdam',
+  Switzerland: 'Europe/Zurich', Poland: 'Europe/Warsaw', CET: 'Europe/Paris', Russia: 'Europe/Moscow', Turkey: 'Europe/Istanbul',
+  UAE: 'Asia/Dubai', 'Abu Dhabi': 'Asia/Dubai', 'Saudi Arabia': 'Asia/Riyadh', Israel: 'Asia/Jerusalem', 'Tel Aviv': 'Asia/Jerusalem', Egypt: 'Africa/Cairo',
+  Nigeria: 'Africa/Lagos', Kenya: 'Africa/Nairobi', 'South Africa': 'Africa/Johannesburg', 'Cape Town': 'Africa/Johannesburg',
+  Pakistan: 'Asia/Karachi', Bangladesh: 'Asia/Dhaka', Nepal: 'Asia/Kathmandu', 'Sri Lanka': 'Asia/Colombo', China: 'Asia/Shanghai', Beijing: 'Asia/Shanghai',
+  Japan: 'Asia/Tokyo', JST: 'Asia/Tokyo', Korea: 'Asia/Seoul', Philippines: 'Asia/Manila', Vietnam: 'Asia/Ho_Chi_Minh', Thailand: 'Asia/Bangkok',
+  Indonesia: 'Asia/Jakarta', Malaysia: 'Asia/Kuala_Lumpur', SGT: 'Asia/Singapore', Australia: 'Australia/Sydney', AEST: 'Australia/Sydney', Canberra: 'Australia/Sydney',
+  'New Zealand': 'Pacific/Auckland', Wellington: 'Pacific/Auckland',
+};
+// tzZones: every zone this browser knows (400+), always including UTC.
+export function tzZones() {
+  let list = [];
+  try { list = Intl.supportedValuesOf('timeZone'); } catch { list = [...new Set(Object.values(TZ_ALIASES))]; }
+  return list.includes('UTC') ? list : ['UTC', ...list];
+}
+// tzOption: the text shown in the city search list, which tzFind reads back.
+export const tzOption = (zone, name = tzCity(zone)) => `${name} (${tzName(zone)})`;
+const squash = (s) => s.toLowerCase().replace(/[\s_.,'-]+/g, '');
+// tzFind: a zone from what someone typed: "Asia/Kolkata", "kolkata", "new york", "India", "PST" or a list entry.
+export function tzFind(text, zones = tzZones()) {
+  const t = String(text).trim();
+  if (!t) return null;
+  const id = /\(([^()]+)\)\s*$/.exec(t)?.[1] ?? t;
+  const listed = zones.find((z) => z === id || tzName(z) === id);
+  if (listed || tzValid(id)) return tzCanon(listed || id);
+  const q = squash(t);
+  const exact = zones.find((z) => [z, tzName(z), tzCity(z), z.split('/').pop()].some((n) => squash(n) === q));
+  if (exact) return tzCanon(exact);
+  const alias = Object.keys(TZ_ALIASES).find((k) => squash(k) === q);
+  if (alias) return tzCanon(TZ_ALIASES[alias]);
+  const near = q.length >= 3 && zones.find((z) => squash(tzCity(z)).startsWith(q));
+  return near ? tzCanon(near) : null;
+}
+// tzPlanner: 24 one-hour cells starting at `startMs` (midnight in the first zone). For each zone,
+// each cell's local start time and whether the whole hour falls in working hours (9:00 to 18:00).
+export function tzPlanner(zones, startMs, work = [9 * 60, 18 * 60]) {
+  const rows = zones.map((zone) => Array.from({ length: 24 }, (_, i) => {
+    const l = tzLocal(zone, startMs + i * 36e5), m = l.h * 60 + l.mi;
+    return { h: l.h, mi: l.mi, work: m >= work[0] && m + 60 <= work[1], night: l.h < 7 || l.h >= 22 };
+  }));
+  const overlap = Array.from({ length: 24 }, (_, i) => rows.length > 0 && rows.every((r) => r[i].work));
+  return { rows, overlap };
+}
+// tzRanges: runs of true cells as [first, lastPlusOne] pairs, e.g. [false, true, true] → [[1, 3]].
+export function tzRanges(cells) {
+  const out = [];
+  cells.forEach((on, i) => { if (on && !cells[i - 1]) out.push([i, i + 1]); else if (on) out[out.length - 1][1] = i + 1; });
+  return out;
+}

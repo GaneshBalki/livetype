@@ -4,6 +4,30 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.12.0] - 2026-12-02
+
+### Added
+
+- Time Zone Converter and Meeting Planner: see one time in many cities, with daylight saving handled, and a 24-hour planner that marks the hours when everyone is at work. Runs in your browser.
+
+### Changed
+
+- Live session pages (host and viewer) have a new layout. The side cards are replaced by a row of icons on the right, like a dock. Click an icon to slide its panel open, and click it again (or press Esc) to close it. Icons show a count when new requests, questions or viewers arrive. On phones the icons sit at the bottom and panels slide up.
+- The editor, panel and icons now form one square window, with no rounded frame or green glow around the editor.
+- Code documents fill the whole editor, with no box inside the box and no second language bar. The host toolbar gets a Copy icon next to Replay and Download.
+- Live session polish: one toolbar row while a viewer writes, a matching menu for replay speed and downloads, the language list shows every language, the ended notice joins the panel, side-panel text no longer changes the toolbar, and approving a pen request slides the side panel away when nothing else there needs you.
+- Home page gives tools the same weight as live sessions: a new headline, a workbench window with Live, JSON, JWT, Diff and Time tabs that each play a short demo, a "Try it" box that spots what you paste and opens the right tool, and the tools now come right after the top section as one joined panel (compact tiles on phones).
+- The Text/code, Font and Size menus in the editor toolbar are now flat dropdowns with a check on the current choice. They work with the keyboard (arrows, Enter, Esc, and typing a letter to jump).
+
+## [4.11.1] - 2026-12-02
+
+### Fixed
+
+- Line numbers in tool results no longer split into two lines ("10" showing as "1" and "0") when the result has long lines. This affected every tool with numbered output.
+- JSON to CSV: pasting JSON while "CSV → JSON" is selected now says "This is JSON, not CSV" instead of turning the JSON into nonsense rows.
+- The input box in two-pane tools now fills its whole pane, so there is no empty strip under it.
+- "comma-separated" in the JSON to CSV counts no longer breaks across two lines at the hyphen.
+
 ## [4.11.0] - 2026-12-02
 
 ### Added
@@ -416,6 +440,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Live typing session with a shareable viewer link, write requests, and host
   approve, deny and take-back controls. Single Go binary with embedded web assets.
 
+[4.11.1]: https://github.com/GaneshBalki/livetype/compare/v4.11.0...v4.11.1
 [4.11.0]: https://github.com/GaneshBalki/livetype/compare/v4.10.0...v4.11.0
 [4.10.0]: https://github.com/GaneshBalki/livetype/compare/v4.9.1...v4.10.0
 [4.9.1]: https://github.com/GaneshBalki/livetype/compare/v4.9.0...v4.9.1

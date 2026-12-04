@@ -3,7 +3,7 @@
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile } from './common.js';
 import { codeView, paint, codeHtml } from './code.js';
-import { jsonFormat, jsonParse, jsonText, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool, password, passwordStrength, colorParse, colorFormats, contrast, jsonToTs, baseParse, baseFormat } from './toolcore.js';
+import { jsonFormat, jsonParse, jsonText, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool, password, passwordStrength, colorParse, colorFormats, contrast, jsonToTs, baseParse, baseFormat, tzZones, tzValid, tzFind, tzOption, tzCity, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, TZ_ALIASES } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -230,7 +230,7 @@ const TOOLS = {
       if (!s.text.trim()) return cur().empty(csv ? 'CSV appears here.' : 'JSON appears here.');
       const r = csv ? jsonToCsv(s.text, s.delim === 'auto' ? ',' : s.delim) : csvToJson(s.text, { delim: s.delim === 'auto' ? undefined : s.delim, types: s.types });
       if (r.error) { stat.textContent = 'Invalid'; stat.className = 'small tl-stat bad'; return cur().error(r.line ? `Line ${r.line}, column ${r.col}: ${r.error}` : r.error); }
-      stat.textContent = `${r.rows.toLocaleString()} row${r.rows === 1 ? '' : 's'} · ${r.cols} column${r.cols === 1 ? '' : 's'}${r.from ? ` · from "${r.from}"` : ''}${r.delim ? ` · ${names[r.delim]}-separated` : ''}`;
+      stat.textContent = `${r.rows.toLocaleString()} row${r.rows === 1 ? '' : 's'} · ${r.cols} column${r.cols === 1 ? '' : 's'}${r.from ? ` · from "${r.from}"` : ''}${r.delim ? ` · ${names[r.delim]}\u2011separated` : ''}`;
       cur().set(r.out);
     };
     const modeSeg = seg([['json', 'JSON → CSV'], ['csv', 'CSV → JSON']], s.mode, (v) => { s.mode = v; run(); }, 'Direction');
@@ -479,6 +479,140 @@ const TOOLS = {
     root.append(nowBox,
       bar(h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Timestamp or date'), input), button('Use now', () => { input.value = String(Math.floor(Date.now() / 1000)); run(); })),
       res);
+    run();
+  },
+
+  timezone() {
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const pad = (n) => String(n).padStart(2, '0');
+    const nowIn = (z) => { const l = tzLocal(z, Date.now()); return { date: `${l.y}-${pad(l.mo)}-${pad(l.d)}`, time: `${pad(l.h)}:${pad(l.mi)}` }; };
+    const h12 = /h1[12]/.test(new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle || '');
+    const s = { base: here, cities: ['UTC', 'America/New_York', 'Europe/London'], h12, ...nowIn(here), ...saved };
+    if (!tzValid(s.base)) s.base = here;
+    s.cities = (Array.isArray(s.cities) ? s.cities : []).filter((z) => typeof z === 'string' && tzValid(z)).slice(0, 12);
+    const list = h('datalist'); list.id = 'tz-list';
+    for (const z of tzZones()) list.append(new Option(tzOption(z)));
+    for (const [name, z] of Object.entries(TZ_ALIASES)) list.append(new Option(tzOption(z, name)));
+    const field = (type, label) => { const i = h('input', 'tl-field'); i.type = type; i.setAttribute('aria-label', label); return i; };
+    const date = field('date', 'Date'); date.value = s.date;
+    const time = field('time', 'Time'); time.value = s.time;
+    const zoneField = (label, placeholder) => {
+      const i = field('text', label); i.placeholder = placeholder; i.spellcheck = false;
+      i.setAttribute('list', 'tz-list'); i.setAttribute('autocomplete', 'off');
+      i.addEventListener('focus', () => i.select());
+      return i;
+    };
+    // pick: run fn(zone) when a list entry is chosen, or on Enter / leaving the field.
+    const pick = (i, fn) => {
+      i.addEventListener('input', () => { if (/\)\s*$/.test(i.value)) { const z = tzFind(i.value); if (z) fn(z); } });
+      i.addEventListener('change', () => {
+        if (!i.value.trim()) return fn(null);
+        const z = tzFind(i.value);
+        if (z) fn(z); else { toast(`No time zone found for "${i.value.trim()}". Try a city, like London or Tokyo.`); fn(null); }
+      });
+    };
+    const base = zoneField('Time zone of this time', 'City or time zone'); base.value = tzOption(s.base);
+    pick(base, (z) => { if (z) s.base = z; base.value = tzOption(s.base); run(); });
+    const add = zoneField('Add a city', 'Add a city, country or zone, e.g. Tokyo');
+    const addCity = (z) => {
+      if (!z) return;
+      add.value = '';
+      if (z === s.base || s.cities.includes(z)) return toast(`${tzCity(z)} is already in the list.`);
+      if (s.cities.length >= 12) return toast('That is the most cities this page shows (12). Remove one first.');
+      s.cities.push(z); run();
+    };
+    pick(add, addCity);
+    const note = h('div');
+    const res = h('div');
+    const plan = h('div');
+    let lines = [];
+    const run = () => {
+      Object.assign(s, { date: date.value, time: time.value }); save(s);
+      const [y, mo, d] = s.date.split('-').map(Number), [hh, mi] = s.time.split(':').map(Number);
+      if (!y || Number.isNaN(hh) || Number.isNaN(mi)) { note.replaceChildren(); plan.replaceChildren(); return res.replaceChildren(emptyNote('Pick a date and a time above.')); }
+      const { ms, note: dst } = tzToUtc(s.base, y, mo, d, hh, mi);
+      const shown = tzLocal(s.base, ms);
+      note.replaceChildren(!dst ? '' : h('p', 'tz-note muted small', dst === 'gap'
+        ? `${s.time} does not exist in ${tzCity(s.base)} on that day: the clocks go forward. Showing ${pad(shown.h)}:${pad(shown.mi)} instead.`
+        : `${s.time} happens twice in ${tzCity(s.base)} on that day, as the clocks go back. Showing the first one.`));
+      const zones = [s.base, ...s.cities.filter((z) => z !== s.base)];
+      const baseOff = tzOffset(s.base, ms), baseDay = Date.UTC(shown.y, shown.mo - 1, shown.d);
+      const long = { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: !!s.h12 };
+      const t = h('div', 'tl-rows tz-rows');
+      lines = [];
+      for (const z of zones) {
+        const off = tzOffset(z, ms), l = tzLocal(z, ms);
+        const value = new Intl.DateTimeFormat(undefined, { timeZone: z, ...long }).format(ms);
+        const shift = (Date.UTC(l.y, l.mo - 1, l.d) - baseDay) / 864e5;
+        const abbr = tzAbbr(z, ms), bits = [abbr ? `${abbr} (${tzOffsetText(off)})` : tzOffsetText(off)];
+        if (z !== s.base) bits.push(tzDiffText(off - baseOff));
+        if (shift) bits.push(shift > 0 ? 'next day' : 'previous day');
+        const name = tzCity(z) + (z === here ? ' (you)' : '');
+        lines.push(`${name}: ${new Intl.DateTimeFormat(undefined, { timeZone: z, ...long, year: 'numeric' }).format(ms)} (${tzOffsetText(off)})`);
+        const btns = h('span', 'tz-btns', button('Copy', () => copy(value), 'ghost sm tl-row-copy'));
+        if (z !== s.base) {
+          const x = button('Remove', () => { s.cities = s.cities.filter((c) => c !== z); run(); }, 'ghost sm');
+          x.setAttribute('aria-label', `Remove ${tzCity(z)}`);
+          btns.append(x);
+        }
+        t.append(h('div', 'tl-row' + (z === s.base ? ' tz-base' : ''), h('span', 'tl-row-label', name),
+          h('span', 'tl-row-val', h('code', '', value), h('span', 'muted small', ' ' + bits.join(' · '))), btns));
+      }
+      res.replaceChildren(box('Same moment in each city', t, copyBtn(() => lines.join('\n'))));
+      // Meeting planner: the base zone's day, one cell per hour.
+      const start = tzToUtc(s.base, y, mo, d, 0, 0).ms;
+      const { rows: cells, overlap } = tzPlanner(zones, start);
+      const at = Math.floor((ms - start) / 36e5);
+      const grid = h('div', 'tz-grid');
+      grid.setAttribute('role', 'img');
+      zones.forEach((z, r) => {
+        grid.append(h('span', 'tz-name', tzCity(z)));
+        cells[r].forEach((c, i) => {
+          // a new day starts in this hour: show its weekday, as a calendar strip would
+          const day = c.h === 0 ? tzLocal(z, start + i * 36e5).wd : '';
+          const label = day || (s.h12 ? [String(c.h % 12 || 12), h('small', '', c.h < 12 ? 'am' : 'pm')] : [String(c.h)]);
+          const cell = h('span', 'tz-cell' + (c.work ? ' work' : c.night ? ' night' : ' edge') + (day ? ' day' : '') + (day && i ? ' mid' : ''), ...[].concat(label));
+          cell.dataset.i = i;
+          cell.title = `${new Intl.DateTimeFormat(undefined, { timeZone: z, weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: !!s.h12 }).format(start + i * 36e5)} in ${tzCity(z)}`;
+          grid.append(cell);
+        });
+      });
+      grid.append(h('span', 'tz-name tz-all', 'Everyone'));
+      overlap.forEach((on, i) => { const c = h('span', 'tz-cell' + (on ? ' all' : ' none')); c.dataset.i = i; grid.append(c); });
+      if (at >= 0 && at < 24) { // the chosen hour: one band down every row
+        const band = h('span', 'tz-band');
+        band.style.gridColumn = `${at + 2} / span 1`; band.style.gridRow = `1 / span ${zones.length + 1}`;
+        grid.append(band);
+      }
+      const hr = (n) => (s.h12 ? `${n % 12 || 12} ${n % 24 < 12 ? 'am' : 'pm'}` : `${pad(n % 24)}:00`);
+      const ranges = tzRanges(overlap).map(([a, b]) => `${hr(a)}–${hr(b)}`);
+      const summary = zones.length < 2 ? 'Add a city to see when your working hours overlap.'
+        : ranges.length ? `Everyone is at work ${ranges.join(' and ')}, ${tzCity(s.base)} time.`
+        : 'There is no hour when everyone is at work. Try fewer cities, or an early or late hour.';
+      grid.setAttribute('aria-label', summary);
+      const key = (cls, text) => h('span', 'tz-key', h('i', 'tz-cell ' + cls), text);
+      const legend = h('div', 'tz-legend muted small', key('work', `Working hours, ${hr(9)} to ${hr(18)}`), key('edge', 'Early or late'), key('night', `Night, ${hr(22)} to ${hr(7)}`), key('all', 'Everyone at work'));
+      const wrap = h('div', 'tz-plan', grid);
+      plan.replaceChildren(box('Meeting planner', h('div', '', wrap, h('div', 'tz-foot', h('p', 'tz-sum small', summary), legend)),
+        seg([[false, '24h'], [true, '12h']], !!s.h12, (v) => { s.h12 = v; run(); }, 'Clock')));
+      const on = grid.querySelector('.tz-band'); // on a phone, scroll the strip to the chosen hour
+      if (on && wrap.scrollWidth > wrap.clientWidth) wrap.scrollLeft += on.getBoundingClientRect().left - wrap.getBoundingClientRect().left - wrap.clientWidth / 2;
+    };
+    plan.addEventListener('click', (e) => {
+      const i = e.target.closest?.('.tz-cell')?.dataset.i;
+      if (i == null) return;
+      time.value = `${pad(+i)}:00`; run();
+    });
+    date.addEventListener('change', run);
+    time.addEventListener('change', run);
+    time.addEventListener('input', debounce(run));
+    const now = button('Now', () => { Object.assign(s, nowIn(s.base)); date.value = s.date; time.value = s.time; run(); });
+    const lab = (text, el) => h('label', 'tl-field-wrap', h('span', 'tl-box-title', text), el);
+    root.append(list,
+      bar(lab('Date', date), lab('Time', time), lab('In', base), now),
+      note, res,
+      bar(lab('Add a city', add), button('Add', () => add.dispatchEvent(new Event('change')))),
+      plan);
     run();
   },
 

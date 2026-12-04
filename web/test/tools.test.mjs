@@ -122,6 +122,9 @@ v = csvToJson('id;zip;ok;big;name;name\n1;007;true;12345678901234567890;A\n2;1.5
 assert.equal(v.delim, ';');
 assert.deepEqual(JSON.parse(v.out), [{ id: 1, zip: '007', ok: true, big: '12345678901234567890', name: 'A', 'name 2': '', 'column 7': '' }, { id: 2, zip: 1.5, ok: false, big: 3, name: 'B', 'name 2': 'C', 'column 7': 'extra' }]);
 assert.deepEqual(JSON.parse(csvToJson('a\n1', { types: false }).out), [{ a: '1' }]);
+assert.match(csvToJson('[{"a":1}]').error, /This is JSON/); // JSON on the CSV side
+assert.match(csvToJson(' {"order": {"id": 1}}').error, /This is JSON/);
+assert.deepEqual(JSON.parse(csvToJson('[tag],n\n{x},1').out), [{ '[tag]': '{x}', n: 1 }]); // CSV that starts with [ still reads as CSV
 console.log('tools 4.8 ok');
 
 // 4.9: cURL, SQL, paste detection
@@ -240,4 +243,71 @@ console.log('tools 4.8 ok');
   assert.throws(() => T.baseParse('0x'), /after the prefix|not a base/);
   assert.throws(() => T.baseParse('  '), /Type a number/);
   console.log('tools 4.11 ok');
+}
+
+{
+  const T = await import('../js/toolcore.js');
+  const iso = (r) => new Date(r.ms).toISOString().slice(0, 16);
+  // Offsets, half-hours and daylight saving
+  assert.equal(T.tzOffset('Asia/Kolkata', Date.UTC(2026, 11, 2)), 330);
+  assert.equal(T.tzOffset('Asia/Kathmandu', Date.UTC(2026, 11, 2)), 345);
+  assert.equal(T.tzOffset('America/New_York', Date.UTC(2026, 6, 1)), -240);
+  assert.equal(T.tzOffset('America/New_York', Date.UTC(2026, 0, 1)), -300);
+  assert.equal(iso(T.tzToUtc('Asia/Kolkata', 2026, 12, 2, 15, 30)), '2026-12-02T10:00');
+  assert.equal(iso(T.tzToUtc('Australia/Sydney', 2026, 1, 15, 9, 0)), '2026-01-14T22:00');
+  // 2:30 on 8 March 2026 does not exist in New York: it moves to 3:30 EDT
+  const gap = T.tzToUtc('America/New_York', 2026, 3, 8, 2, 30);
+  assert.equal(gap.note, 'gap'); assert.equal(iso(gap), '2026-03-08T07:30');
+  // 1:30 on 1 November 2026 happens twice: the first (EDT) is used
+  const rep = T.tzToUtc('America/New_York', 2026, 11, 1, 1, 30);
+  assert.equal(rep.note, 'repeat'); assert.equal(iso(rep), '2026-11-01T05:30');
+  assert.equal(T.tzToUtc('UTC', 2026, 6, 1, 0, 0).note, null);
+  assert.deepEqual(T.tzLocal('Asia/Tokyo', Date.UTC(2026, 11, 2, 15)), { y: 2026, mo: 12, d: 3, h: 0, mi: 0, wd: 'Thu' });
+  // Short names
+  const dec = Date.UTC(2026, 11, 2), jul = Date.UTC(2026, 6, 1);
+  assert.equal(T.tzAbbr('Asia/Kolkata', dec), 'IST');
+  assert.equal(T.tzAbbr('America/New_York', dec), 'EST');
+  assert.equal(T.tzAbbr('America/New_York', jul), 'EDT');
+  assert.equal(T.tzAbbr('Europe/London', jul), 'BST');
+  assert.equal(T.tzAbbr('Asia/Tokyo', dec), ''); // no English short name: the offset is shown instead
+  assert.equal(T.tzAbbr('UTC', dec), '');
+  // Text
+  assert.equal(T.tzOffsetText(330), 'UTC+5:30');
+  assert.equal(T.tzOffsetText(-240), 'UTC−4');
+  assert.equal(T.tzOffsetText(0), 'UTC');
+  assert.equal(T.tzDiffText(-630), '−10h 30m');
+  assert.equal(T.tzDiffText(45), '+45m');
+  assert.equal(T.tzDiffText(0), 'same time');
+  assert.equal(T.tzCity('America/Argentina/Buenos_Aires'), 'Buenos Aires');
+  // Search
+  const zones = T.tzZones();
+  assert.ok(zones.length > 300 && zones.includes('UTC'));
+  const find = (q) => T.tzName(T.tzFind(q, zones));
+  assert.equal(find('new york'), 'America/New_York');
+  assert.equal(find('Bangalore'), 'Asia/Kolkata');
+  assert.equal(find('kolkata'), 'Asia/Kolkata'); // listed as Asia/Calcutta in Chrome and Node
+  assert.equal(T.tzFind('Asia/Kolkata', zones), T.tzFind('Asia/Calcutta', zones));
+  assert.equal(find('Saigon'), 'Asia/Ho_Chi_Minh');
+  assert.equal(find('pst'), 'America/Los_Angeles');
+  assert.equal(find('India (Asia/Kolkata)'), 'Asia/Kolkata');
+  assert.equal(find(T.tzOption('Asia/Calcutta')), 'Asia/Kolkata');
+  assert.equal(T.tzOption('Asia/Calcutta'), 'Kolkata (Asia/Kolkata)');
+  assert.equal(find('Europe/London'), 'Europe/London');
+  assert.equal(find('sao p'), 'America/Sao_Paulo');
+  assert.equal(T.tzCity('Asia/Calcutta'), 'Kolkata');
+  assert.equal(T.tzFind('nowhere-ville', zones), null);
+  assert.equal(T.tzFind('ab', zones), null);
+  for (const z of Object.values(T.TZ_ALIASES)) assert.ok(T.tzValid(z), z);
+  // Planner: Kolkata day, with London and New York
+  const start = T.tzToUtc('Asia/Kolkata', 2026, 12, 2, 0, 0).ms;
+  const p = T.tzPlanner(['Asia/Kolkata', 'Europe/London', 'America/New_York'], start);
+  assert.equal(p.rows[1][0].h, 18); assert.equal(p.rows[1][0].mi, 30);
+  assert.equal(p.rows[0][9].work, true); assert.equal(p.rows[0][17].work, true); assert.equal(p.rows[0][18].work, false);
+  assert.equal(p.rows[1][14].work, false); // 14:00 Kolkata is 8:30 London: that hour starts before 9:00
+  assert.equal(p.rows[1][15].work, true);
+  assert.equal(p.rows[2][0].night, false); assert.equal(p.rows[2][14].night, true); // 13:30 / 3:30 New York
+  assert.deepEqual(T.tzRanges(p.overlap), []);
+  assert.deepEqual(T.tzRanges(T.tzPlanner(['Asia/Kolkata', 'Europe/London'], start).overlap), [[15, 18]]);
+  assert.deepEqual(T.tzRanges([true, false, true, true]), [[0, 1], [2, 4]]);
+  console.log('time zones ok');
 }
