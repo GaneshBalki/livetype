@@ -19,7 +19,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="DevShire: Write live. Your audience watches every keystroke.">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"DevShire","url":"https://devshire.in/","description":"Share code or text live with one link. Your audience watches every keystroke, reacts, asks questions and can take the pen.","applicationCategory":"DeveloperApplication","operatingSystem":"Any (web browser)","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"DevShire","url":"https://devshire.in/","description":"Share code or text live with one link, compare files with the diff checker, and use over 20 developer tools that run in your browser: JSON formatter, JWT decoder, regex tester and more.","applicationCategory":"DeveloperApplication","operatingSystem":"Any (web browser)","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="/img/favicon.svg?v=4" type="image/svg+xml">
 <link rel="stylesheet" href="/css/style.css">
 <script src="/js/theme.js"></script>
@@ -33,48 +33,100 @@
 <main class="hero">
   <div class="hero-grid">
     <div>
-      <p class="kicker">Live writing sessions</p>
-      <h1>Write live.<br>Your audience <em>watches every keystroke.</em></h1>
-      <p class="lead">Share one link. People see your text or code appear as you type, react, ask questions, and take the pen when you hand it over.</p>
+      <p class="kicker">Live&nbsp;sessions · Developer&nbsp;tools · Diff&nbsp;checker</p>
+      <h1>Share code live.<br><em>Decode the rest.</em></h1>
+      <p class="lead">Start a session and people watch you type, ask questions and take the pen. Paste a JWT, JSON or a timestamp and one of over 20 tools makes sense of it.</p>
       <div class="cta">
-        <button type="button" id="start" class="primary big">Start a session
+        <button type="button" id="start" class="primary big">Start a live session
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-        <p class="muted small">No account · Nothing to install · Private link, deleted automatically</p>
+        <a class="cta-alt" href="/tools">Browse tools</a>
+        <p class="muted small">No account · Nothing to install · Works on any device</p>
         <p id="error" class="notice" hidden></p>
       </div>
     </div>
 
-    <div class="card demo" aria-hidden="true">
-      <div class="doc-head">
-        <span class="dots"><i></i><i></i><i></i></span>
-        <span class="pill status" data-state="live">Live</span>
-        <span class="muted small end">Example</span>
+    <div class="hero-side">
+    <div class="bench">
+      <div class="bench-tabs" role="tablist" aria-label="What you can do">
+        <button type="button" role="tab" id="bt-live" aria-controls="bs-live" aria-selected="true"><i class="bench-dot"></i>Live</button>
+        <button type="button" role="tab" id="bt-json" aria-controls="bs-json" aria-selected="false" tabindex="-1">JSON</button>
+        <button type="button" role="tab" id="bt-jwt" aria-controls="bs-jwt" aria-selected="false" tabindex="-1">JWT</button>
+        <button type="button" role="tab" id="bt-diff" aria-controls="bs-diff" aria-selected="false" tabindex="-1">Diff</button>
+        <button type="button" role="tab" id="bt-time" aria-controls="bs-time" aria-selected="false" tabindex="-1">Time</button>
       </div>
-      <pre class="demo-text"><span class="l1"><b>function</b> greet(name) {</span><span class="l2">  <b>return</b> <i>"Hello, "</i> + name;</span><span class="l3">}</span></pre>
-      <span class="demo-react">👏</span>
-      <div class="card demo-ask"><small>Question from Asha</small>Why not a template string here?</div>
+      <div class="bench-body">
+        <section class="scene on" role="tabpanel" id="bs-live" aria-labelledby="bt-live">
+          <div class="scene-top"><span class="muted small">greet.js</span><span class="watchers"><i>A</i><i>R</i><i>M</i>3 watching</span></div>
+          <pre class="demo-text"><span class="l1"><b>function</b> greet(name) {</span><span class="l2">  <b>return</b> <i>"Hello, "</i> + name;</span><span class="l3">}</span></pre>
+          <div class="scene-ask"><small>Question from Asha</small>Why not a template string here?</div>
+          <a class="scene-go" href="#start" data-start>Start a live session →</a>
+        </section>
+        <section class="scene" role="tabpanel" id="bs-json" aria-labelledby="bt-json">
+          <div class="scene-top"><span class="muted small">Pasted</span></div>
+          <pre class="j-raw">{"user":"asha","tools":["jwt","diff"],"live":true}</pre>
+          <div class="scene-top"><span class="muted small">Formatted</span><span class="ok small">✓ Valid JSON</span></div>
+          <pre class="j-pretty"><span>{</span><span>  <b>"user"</b>: <i>"asha"</i>,</span><span>  <b>"tools"</b>: [<i>"jwt"</i>, <i>"diff"</i>],</span><span>  <b>"live"</b>: <u>true</u></span><span>}</span></pre>
+          <a class="scene-go" href="/tools/json">Open JSON Formatter →</a>
+        </section>
+        <section class="scene" role="tabpanel" id="bs-jwt" aria-labelledby="bt-jwt">
+          <p class="jwt-tok"><span class="jh">eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9</span>.<span class="jp">eyJzdWIiOiJhc2hhIiwibmFtZSI6IkFzaGEgUmFvIiwiZXhwIjoxODkzNDU2MDAwfQ</span>.<span class="jsig">c2lnbmF0dXJl</span></p>
+          <dl class="jwt-rows">
+            <div class="jh"><dt>alg</dt><dd>HS256</dd></div>
+            <div class="jh"><dt>typ</dt><dd>JWT</dd></div>
+            <div class="jp"><dt>sub</dt><dd>asha</dd></div>
+            <div class="jp"><dt>name</dt><dd>Asha Rao</dd></div>
+            <div class="jp"><dt>exp</dt><dd id="jwt-exp">1 Jan 2030, 00:00 UTC</dd></div>
+          </dl>
+          <a class="scene-go" href="/tools/jwt">Open JWT Decoder →</a>
+        </section>
+        <section class="scene" role="tabpanel" id="bs-diff" aria-labelledby="bt-diff">
+          <div class="scene-top"><span class="muted small">cart.js</span><span class="small"><span class="d-add">+2</span> <span class="d-rem">−1</span></span></div>
+          <pre class="diff-demo"><span><b>function</b> checkout(item, qty) {</span><span>  <b>const</b> price = item.price;</span><span class="rem">− <b>const</b> <del>total</del> = price * qty;</span><span class="add">+ <b>const</b> <ins>subtotal</ins> = price * qty;</span><span class="add">+ <b>const</b> <ins>total = subtotal * (1 + tax);</ins></span><span>  <b>return</b> total;</span><span>}</span></pre>
+          <a class="scene-go" href="/diff">Open Diff Checker →</a>
+        </section>
+        <section class="scene" role="tabpanel" id="bs-time" aria-labelledby="bt-time">
+          <div class="scene-top"><span class="muted small">Unix time, right now</span></div>
+          <p class="t-now" id="t-now">1767225600</p>
+          <p class="t-date muted" id="t-date">Thursday, 1 January 2026</p>
+          <ul class="t-zones" id="t-zones">
+            <li><span>UTC</span><b>00:00</b></li>
+            <li><span>London</span><b>00:00</b></li>
+            <li><span>New York</span><b>19:00</b></li>
+            <li><span>Tokyo</span><b>09:00</b></li>
+          </ul>
+          <a class="scene-go" href="/tools/timestamp">Open Timestamp Converter →</a>
+        </section>
+      </div>
+      <div class="bench-paste">
+        <label for="paste-box">Try it</label>
+        <input id="paste-box" type="text" placeholder="Paste a JWT, JSON or a timestamp" autocomplete="off" spellcheck="false">
+      </div>
+      <p class="bench-hit" id="paste-hit" role="status" hidden></p>
+    </div>
     </div>
   </div>
 
-  <ol class="steps">
-    <li><strong>Start and share</strong><span>One click gives you a session and a link. Send it to anyone.</span></li>
-    <li><strong>Write while they watch</strong><span>Text or code, with formatting and syntax colours, live on every screen.</span></li>
-    <li><strong>Let them take part</strong><span>Reactions, raised hands, questions, and the pen when you choose. Replay it all later.</span></li>
-  </ol>
-  <section class="why" aria-labelledby="why-title">
-    <h2 id="why-title">Why not just share your screen?</h2>
-    <div class="why-grid">
-      <div><strong>Sharp on every screen</strong><span>Real text, not video. Viewers can zoom, scroll back and copy the code. It works on slow internet and phones.</span></div>
-      <div><strong>Nobody touches your text</strong><span>Unlike a shared doc, only you write. Hand over the pen when you choose, and take it back with one click.</span></div>
-      <div><strong>Nothing to install</strong><span>No app, no account, no meeting. Viewers open a link and they are in.</span></div>
-    </div>
-  </section>
-  <p class="uses">Made for <strong>teaching</strong>, <strong>coding interviews</strong>, <strong>pair writing</strong> and <strong>live Q&amp;A</strong>.</p>
   <section class="home-tools">
     <div class="home-tools-head"><h2>Developer tools</h2><a href="/tools">See all tools →</a></div>
     <p class="muted">Quick tools that run in your browser. Nothing is uploaded, and each one can be shared live.</p>
-    <p class="muted small home-paste-tip">Tip: paste a JWT, JSON, SQL, a curl command, a timestamp or a color anywhere on this page and we'll open the right tool.</p>
     <div class="tl-cards"><a class="tl-card" href="/tools/json"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></svg></span><span class="tl-tag">Data</span><b>JSON Formatter</b><span class="muted">Format, validate and minify JSON. Errors point to the exact line.</span></a><a class="tl-card" href="/tools/json-compare"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H6a2 2 0 0 0-2 2v4l-2 3 2 3v4a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v4l2 3-2 3v4a2 2 0 0 1-2 2h-2M9 10h6M9 14h6"/></svg></span><span class="tl-tag">Data</span><b>JSON Compare</b><span class="muted">See what changed between two JSON files, path by path.</span></a><a class="tl-card" href="/tools/json-csv"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14"/></svg></span><span class="tl-tag">Data</span><b>JSON to CSV</b><span class="muted">Turn JSON into a CSV file for Excel, or CSV into JSON.</span></a><a class="tl-card" href="/tools/timestamp"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg></span><span class="tl-tag">Data</span><b>Timestamp Converter</b><span class="muted">Unix time to date and back, in UTC and your time zone.</span></a><a class="tl-card" href="/tools/timezone"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><span class="tl-tag">Data</span><b>Time Zone Converter</b><span class="muted">See one time in many cities, and find hours that suit everyone.</span></a><a class="tl-card" href="/tools/cron"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5"/></svg></span><span class="tl-tag">Data</span><b>Cron Explainer</b><span class="muted">Read a cron schedule in plain English, with its next runs.</span></a><a class="tl-card" href="/tools/uuid"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM7 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 16c.6-1.6 1.8-2.4 3-2.4s2.4.8 3 2.4M14 10h4M14 14h3"/></svg></span><span class="tl-tag">Data</span><b>UUID Generator</b><span class="muted">Make v4 or v7 UUIDs in bulk, and inspect any UUID.</span></a><a class="tl-card" href="/tools/curl"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-5-6-5M12 19h8"/></svg></span><span class="tl-tag">Code</span><b>cURL to Code</b><span class="muted">Turn a curl command into fetch, Python or Go code.</span></a><a class="tl-card" href="/tools/sql"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span class="tl-tag">Code</span><b>SQL Formatter</b><span class="muted">Lay out messy SQL one clause per line, or minify it.</span></a><a class="tl-card" href="/tools/color"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11zM9 15a3 3 0 0 0 3 3"/></svg></span><span class="tl-tag">Code</span><b>Color Converter</b><span class="muted">Convert HEX, RGB and HSL, and check text contrast.</span></a><a class="tl-card" href="/tools/json-ts"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v18H3zM7 11h6M10 11v7M20 11.5a2.5 2.5 0 0 0-4 .5c0 2.5 4 1.5 4 4a2.5 2.5 0 0 1-4 .5"/></svg></span><span class="tl-tag">Code</span><b>JSON to TypeScript</b><span class="muted">Turn sample JSON into TypeScript interfaces.</span></a><a class="tl-card" href="/tools/base64"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg></span><span class="tl-tag">Encode</span><b>Base64 Encoder</b><span class="muted">Encode and decode Base64, with UTF-8 and URL-safe mode.</span></a><a class="tl-card" href="/tools/url"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></span><span class="tl-tag">Encode</span><b>URL Encoder</b><span class="muted">Percent-encode or decode URLs and see every query parameter.</span></a><a class="tl-card" href="/tools/jwt"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></svg></span><span class="tl-tag">Encode</span><b>JWT Decoder</b><span class="muted">Read a token&#39;s header and payload, with expiry as a real date.</span></a><a class="tl-card" href="/tools/hash"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/></svg></span><span class="tl-tag">Encode</span><b>Hash Generator</b><span class="muted">SHA-1, SHA-256, SHA-384 and SHA-512 of any text.</span></a><a class="tl-card" href="/tools/password"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2"/></svg></span><span class="tl-tag">Encode</span><b>Password Generator</b><span class="muted">Make strong random passwords that never leave your device.</span></a><a class="tl-card" href="/tools/number-base"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h2v7M5 11h4M15 4a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0V6a2 2 0 0 1 2-2zM15 13h2v7M15 20h4M7 13a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2z"/></svg></span><span class="tl-tag">Encode</span><b>Number Base Converter</b><span class="muted">Convert between binary, octal, decimal and hex.</span></a><a class="tl-card" href="/tools/regex"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3v10M12.7 5.5l8.6 5M12.7 10.5l8.6-5M4 21a2 2 0 1 0 0-.01"/></svg></span><span class="tl-tag">Text</span><b>Regex Tester</b><span class="muted">Highlight matches, see capture groups and preview a replace.</span></a><a class="tl-card" href="/tools/case"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18 7 6l4 12M4.5 14h5M15 12.5a3 3 0 1 1 0 4.5V10"/></svg></span><span class="tl-tag">Text</span><b>Case Converter</b><span class="muted">camelCase, snake_case, kebab-case and more, all at once.</span></a><a class="tl-card" href="/tools/words"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h10M4 18h7"/></svg></span><span class="tl-tag">Text</span><b>Word Counter</b><span class="muted">Words, characters, sentences and reading time.</span></a><a class="tl-card" href="/tools/markdown"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM7 15V9l2 2 2-2v6M15 9v6M13 13l2 2 2-2"/></svg></span><span class="tl-tag">Text</span><b>Markdown Preview</b><span class="muted">Write Markdown and see it rendered as you type.</span></a><a class="tl-card" href="/diff"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v18M15 3v18M4 3h16v18H4z"/></svg></span><span class="tl-tag">Text</span><b>Diff Checker</b><span class="muted">Compare two texts or files and see every change, word by word.</span></a><a class="tl-card tl-card-all" href="/tools"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span><b>All tools →</b><span class="muted">See every tool by group, or press Ctrl K (⌘K on a Mac) on any page to jump to one.</span></a></div>
+  </section>
+  <section class="live-more" aria-labelledby="live-title">
+    <h2 id="live-title">How live sessions work</h2>
+    <ol class="steps">
+      <li><strong>Start and share</strong><span>One click gives you a session and a link. Send it to anyone.</span></li>
+      <li><strong>Write while they watch</strong><span>Text or code, with formatting and syntax colours, live on every screen.</span></li>
+      <li><strong>Let them take part</strong><span>Reactions, raised hands, questions, and the pen when you choose. Replay it all later.</span></li>
+    </ol>
+    <section class="why" aria-labelledby="why-title">
+      <h2 id="why-title">Why not just share your screen?</h2>
+      <div class="why-grid">
+        <div><strong>Sharp on every screen</strong><span>Real text, not video. Viewers can zoom, scroll back and copy the code. It works on slow internet and phones.</span></div>
+        <div><strong>Nobody touches your text</strong><span>Unlike a shared doc, only you write. Hand over the pen when you choose, and take it back with one click.</span></div>
+        <div><strong>Nothing to install</strong><span>No app, no account, no meeting. Viewers open a link and they are in.</span></div>
+      </div>
+    </section>
+    <p class="uses">Made for <strong>teaching</strong>, <strong>coding interviews</strong>, <strong>pair writing</strong> and <strong>live Q&amp;A</strong>.</p>
   </section>
 </main>
 <footer class="foot tl-foot">

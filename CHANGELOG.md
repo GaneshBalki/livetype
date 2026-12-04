@@ -16,6 +16,7 @@ All notable changes to LiveType are recorded here. The format follows
 - The editor, panel and icons now form one square window, with no rounded frame or green glow around the editor.
 - Code documents fill the whole editor, with no box inside the box and no second language bar. The host toolbar gets a Copy icon next to Replay and Download.
 - Live session polish: one toolbar row while a viewer writes, a matching menu for replay speed and downloads, the language list shows every language, the ended notice joins the panel, side-panel text no longer changes the toolbar, and approving a pen request slides the side panel away when nothing else there needs you.
+- Home page gives tools the same weight as live sessions: a new headline, a workbench window with Live, JSON, JWT, Diff and Time tabs that each play a short demo, a "Try it" box that spots what you paste and opens the right tool, and the tools now come right after the top section as one joined panel (compact tiles on phones).
 - The Text/code, Font and Size menus in the editor toolbar are now flat dropdowns with a check on the current choice. They work with the keyboard (arrows, Enter, Esc, and typing a letter to jump).
 
 ## [4.11.1] - 2026-12-02
