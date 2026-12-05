@@ -3,7 +3,7 @@
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile } from './common.js';
 import { codeView, paint, codeHtml } from './code.js';
-import { jsonFormat, jsonParse, jsonText, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool, password, passwordStrength, colorParse, colorFormats, contrast, jsonToTs, baseParse, baseFormat, tzZones, tzValid, tzFind, tzOption, tzCity, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, TZ_ALIASES } from './toolcore.js';
+import { jsonFormat, jsonParse, jsonText, jsonDiff, cronParse, cronNext, jsonToCsv, csvToJson, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative, regexRun, CASES, convertCase, textStats, mdToHtml, HASHES, hashText, uuid7, uuidInfo, parseCurl, CURL_LANGS, sqlFormat, openTool, password, passwordStrength, colorParse, colorFormats, contrast, jsonToTs, baseParse, baseFormat, tzValid, tzFind, tzOption, tzCity, tzName, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, tzSearchNames, TZ_ALSO, tzNextChange, gcalUrl, outlookUrl, icsEvent } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -23,6 +23,103 @@ function button(label, fn, cls = 'ghost sm') {
   b.addEventListener('click', fn);
   return b;
 }
+// popup: a themed panel under `anchor`, in place of the browser's own date, time and
+// suggestion lists, which cannot be styled. Focus stays on `owner`, which steers it
+// with the keyboard. fill(pop) draws the content and returns a key handler (or null: nothing to show).
+let popN = 0;
+function popup(owner, anchor, fill, role = 'listbox') {
+  const pop = h('div', 'dd-menu tl-pop');
+  pop.id = `tlpop${++popN}`;
+  pop.setAttribute('role', role);
+  pop.hidden = true;
+  pop.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus on the owner
+  root.append(pop); // inside #tool, so it takes the tool's colours
+  owner.setAttribute('aria-controls', pop.id);
+  owner.setAttribute('aria-expanded', 'false');
+  let keys = null;
+  // place keeps it under (or over) the field as the page scrolls or a phone keyboard opens.
+  const place = () => {
+    const r = anchor.getBoundingClientRect(), below = innerHeight - r.bottom - 12, up = below < 240 && r.top > below;
+    if (r.bottom < 0 || r.top > innerHeight) return api.hide();
+    pop.style.minWidth = `${r.width}px`; pop.style.maxWidth = `${innerWidth - 16}px`;
+    pop.style.top = up ? 'auto' : `${r.bottom + 4}px`;
+    pop.style.bottom = up ? `${innerHeight - r.top + 4}px` : 'auto';
+    pop.style.maxHeight = `${Math.max(120, Math.min(320, (up ? r.top : below) - 8))}px`;
+    // After the height, so the width read below includes any scrollbar.
+    pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8))}px`;
+  };
+  const api = {
+    get open() { return !pop.hidden; },
+    show() {
+      keys = fill(pop);
+      if (!keys) return api.hide();
+      pop.hidden = false;
+      owner.setAttribute('aria-expanded', 'true');
+      place();
+      pop.dispatchEvent(new Event('placed'));
+      place();  // the bold current entry can widen it
+    },
+    hide() {
+      if (pop.hidden) return;
+      pop.hidden = true;
+      owner.setAttribute('aria-expanded', 'false');
+      owner.removeAttribute('aria-activedescendant');
+    },
+  };
+  owner.addEventListener('keydown', (e) => {
+    if (!api.open) { if (e.key === 'ArrowDown' && owner.tagName === 'INPUT') e.preventDefault(), api.show(); return; }
+    if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') e.preventDefault(); api.hide(); } else if (keys(e)) e.preventDefault();
+  });
+  owner.addEventListener('blur', api.hide);
+  addEventListener('scroll', (e) => { if (api.open && !pop.contains(e.target)) place(); }, true);
+  addEventListener('resize', () => api.open && place());
+  return api;
+}
+// menu: a popup list. entries() gives [[value, text], ...] and the index to start on.
+function menu(owner, anchor, entries, pick) {
+  let opts = [], vals = [], active = 0;
+  const move = (i, block = 'nearest') => {
+    opts[active]?.classList.remove('active');
+    active = Math.max(0, Math.min(opts.length - 1, i));
+    opts[active].classList.add('active');
+    owner.setAttribute('aria-activedescendant', opts[active].id);
+    opts[active].scrollIntoView({ block });
+  };
+  const choose = (i) => { p.hide(); pick(vals[i]); };
+  const p = popup(owner, anchor, (pop) => {
+    const [list, at] = entries();
+    if (!list.length) return null;
+    vals = list.map(([v]) => v);
+    opts = list.map(([, t], i) => {
+      const o = h('div', 'dd-opt', ...[].concat(t));
+      o.id = `${pop.id}-${i}`;
+      o.setAttribute('role', 'option');
+      o.setAttribute('aria-selected', i === at);
+      o.addEventListener('click', () => choose(i));
+      return o;
+    });
+    pop.replaceChildren(...opts);
+    active = 0;
+    pop.addEventListener('placed', () => move(at, 'center'), { once: true });
+    return (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') move(active + (e.key === 'ArrowDown' ? 1 : -1));
+      else if (e.key === 'Enter') choose(active);
+      else return false;
+      return true;
+    };
+  });
+  return p;
+}
+// pickBtn wraps a date or time field with a button that opens its popup (the browser's own icon is hidden).
+function pickBtn(field, label, path) {
+  const b = h('button', 'tl-pick-btn');
+  b.type = 'button';
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-haspopup', 'dialog');
+  b.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+  return [h('span', 'tl-pick', field, b), b];
+}
+
 // box: a panel with a small capital title, an optional right-hand slot, and a body.
 function box(title, body, ...right) {
   const head = h('div', 'tl-box-head', h('span', 'tl-box-title', title), h('span', 'tl-box-right', ...right));
@@ -487,19 +584,35 @@ const TOOLS = {
     const pad = (n) => String(n).padStart(2, '0');
     const nowIn = (z) => { const l = tzLocal(z, Date.now()); return { date: `${l.y}-${pad(l.mo)}-${pad(l.d)}`, time: `${pad(l.h)}:${pad(l.mi)}` }; };
     const h12 = /h1[12]/.test(new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle || '');
-    const s = { base: here, cities: ['UTC', 'America/New_York', 'Europe/London'], h12, ...nowIn(here), ...saved };
-    if (!tzValid(s.base)) s.base = here;
+    // A link (?z=base&c=cities&h=12, plus d and t when it names a moment) wins over this tab's saved state.
+    const q = new URLSearchParams(location.search), shared = q.has('d') && q.has('t');
+    const fromUrl = Object.fromEntries([['base', q.get('z')], ['cities', q.has('c') ? q.get('c').split(',').map((z) => tzFind(z)).filter(Boolean) : null],
+      ['h12', q.has('h') ? q.get('h') === '12' : null], ['date', /^\d{4}-\d\d-\d\d$/.test(q.get('d')) ? q.get('d') : null], ['time', /^\d\d:\d\d$/.test(q.get('t')) ? q.get('t') : null]]
+      .filter(([, v]) => v != null));
+    const s = { base: here, cities: ['UTC', 'America/New_York', 'Europe/London'], h12, ...nowIn(here), ...saved, ...fromUrl };
+    s.base = tzFind(s.base) || here;
     s.cities = (Array.isArray(s.cities) ? s.cities : []).filter((z) => typeof z === 'string' && tzValid(z)).slice(0, 12);
-    const list = h('datalist'); list.id = 'tz-list';
-    for (const z of tzZones()) list.append(new Option(tzOption(z)));
-    for (const [name, z] of Object.entries(TZ_ALIASES)) list.append(new Option(tzOption(z, name)));
+    // Someone opened a shared moment: show it in their own time too.
+    if (shared && s.base !== tzFind(here) && !s.cities.includes(tzFind(here))) s.cities = [tzFind(here), ...s.cities].slice(0, 12);
+    const names = tzSearchNames();
     const field = (type, label) => { const i = h('input', 'tl-field'); i.type = type; i.setAttribute('aria-label', label); return i; };
     const date = field('date', 'Date'); date.value = s.date;
     const time = field('time', 'Time'); time.value = s.time;
     const zoneField = (label, placeholder) => {
       const i = field('text', label); i.placeholder = placeholder; i.spellcheck = false;
-      i.setAttribute('list', 'tz-list'); i.setAttribute('autocomplete', 'off');
-      i.addEventListener('focus', () => i.select());
+      i.setAttribute('autocomplete', 'off'); i.setAttribute('role', 'combobox'); i.setAttribute('aria-autocomplete', 'list');
+      // Suggestions: every name at first, then up to 100 matching what is typed (starts-with first).
+      let typed = false;
+      const m = menu(i, i, () => {
+        const q = typed ? i.value.trim().toLowerCase() : '';
+        // Not typed yet: the whole list, starting on the zone already in the field.
+        if (!q) return [names.map((n) => [n, n]), Math.max(0, names.indexOf(i.value))];
+        const hits = [...names.filter((n) => n.toLowerCase().startsWith(q)), ...names.filter((n) => !n.toLowerCase().startsWith(q) && n.toLowerCase().includes(q))];
+        return [hits.slice(0, 100).map((n) => [n, n]), 0];
+      }, (n) => { i.value = n; i.dispatchEvent(new Event('input')); });
+      i.addEventListener('focus', () => { typed = false; i.select(); });
+      i.addEventListener('click', () => m.show());
+      i.addEventListener('input', (e) => { if (e.isTrusted) { typed = true; m.show(); } });
       return i;
     };
     // pick: run fn(zone) when a list entry is chosen, or on Enter / leaving the field.
@@ -508,7 +621,10 @@ const TOOLS = {
       i.addEventListener('change', () => {
         if (!i.value.trim()) return fn(null);
         const z = tzFind(i.value);
-        if (z) fn(z); else { toast(`No time zone found for "${i.value.trim()}". Try a city, like London or Tokyo.`); fn(null); }
+        if (!z) { toast(`No time zone found for "${i.value.trim()}". Try a city, like London or Tokyo.`); return fn(null); }
+        const also = TZ_ALSO[i.value.trim().toUpperCase()];  // a bare "IST": say which one, and what else it can mean
+        if (also) toast(`${i.value.trim().toUpperCase()} is taken as ${also[0][0]}. It can also mean ${also.slice(1).map(([w]) => w).join(' or ')}: pick one from the list.`);
+        fn(z);
       });
     };
     const base = zoneField('Time zone of this time', 'City or time zone'); base.value = tzOption(s.base);
@@ -525,12 +641,29 @@ const TOOLS = {
     const note = h('div');
     const res = h('div');
     const plan = h('div');
-    let lines = [];
+    const changes = h('div');
+    let lines = [], moment = 0;
+    // The page address keeps the cities and clock, so a bookmark opens the same list; a copied link adds the moment.
+    const link = (withTime) => {
+      const u = new URLSearchParams({ z: tzName(s.base), c: s.cities.map(tzName).join(','), h: s.h12 ? '12' : '24', ...(withTime ? { d: s.date, t: s.time } : {}) });
+      return `${location.origin}${location.pathname}?${String(u).replace(/%2F/g, '/').replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
+    };
+    const event = () => {
+      if (!moment) { toast('Pick a date and a time first.'); return null; }
+      return ['Meeting', moment, moment + 36e5, `${lines.join('\n')}\n\nSee it in your own time: ${link(true)}`];  // ponytail: always one hour, titled "Meeting"
+    };
+    const share = h('div', 'tz-share',
+      h('span', 'muted small', 'Add to calendar'),
+      button('Google', () => { const e = event(); if (e) window.open(gcalUrl(...e), '_blank', 'noopener'); }),
+      button('Outlook', () => { const e = event(); if (e) window.open(outlookUrl(...e), '_blank', 'noopener'); }),
+      button('.ics file', () => { const e = event(); if (e) saveFile(new Blob([icsEvent(...e)], { type: 'text/calendar' }), 'meeting.ics'); }));
     const run = () => {
       Object.assign(s, { date: date.value, time: time.value }); save(s);
+      history.replaceState(history.state, '', link(false).slice(location.origin.length) + location.hash);
       const [y, mo, d] = s.date.split('-').map(Number), [hh, mi] = s.time.split(':').map(Number);
-      if (!y || Number.isNaN(hh) || Number.isNaN(mi)) { note.replaceChildren(); plan.replaceChildren(); return res.replaceChildren(emptyNote('Pick a date and a time above.')); }
+      if (!y || Number.isNaN(hh) || Number.isNaN(mi)) { moment = 0; note.replaceChildren(); changes.replaceChildren(); plan.replaceChildren(); return res.replaceChildren(emptyNote('Pick a date and a time above.')); }
       const { ms, note: dst } = tzToUtc(s.base, y, mo, d, hh, mi);
+      moment = ms;
       const shown = tzLocal(s.base, ms);
       note.replaceChildren(!dst ? '' : h('p', 'tz-note muted small', dst === 'gap'
         ? `${s.time} does not exist in ${tzCity(s.base)} on that day: the clocks go forward. Showing ${pad(shown.h)}:${pad(shown.mi)} instead.`
@@ -558,7 +691,14 @@ const TOOLS = {
         t.append(h('div', 'tl-row' + (z === s.base ? ' tz-base' : ''), h('span', 'tl-row-label', name),
           h('span', 'tl-row-val', h('code', '', value), h('span', 'muted small', ' ' + bits.join(' · '))), btns));
       }
-      res.replaceChildren(box('Same moment in each city', t, copyBtn(() => lines.join('\n'))));
+      res.replaceChildren(box('Same moment in each city', h('div', '', t, share), copyBtn(() => lines.join('\n')),
+        button('Copy link', () => copy(link(true)), 'ghost sm')));
+      // Clocks that change in the next 8 weeks, and what that does to the gap from the base city.
+      const ahead = zones.map((z) => [z, tzNextChange(z, ms)]).filter(([, c]) => c).sort((a, b) => a[1].at - b[1].at);
+      const gap = (m) => (m ? `${tzDiffText(Math.abs(m)).slice(1)} ${m > 0 ? 'ahead' : 'behind'}` : 'the same time');
+      changes.replaceChildren(...ahead.map(([z, c]) => h('p', 'tz-note tz-change small',
+        `${tzCity(z)} ${c.to > c.from ? 'moves its clocks forward' : 'moves its clocks back'} ${tzDiffText(Math.abs(c.to - c.from)).slice(1)} on ${new Intl.DateTimeFormat(undefined, { timeZone: z, weekday: 'short', day: 'numeric', month: 'short' }).format(c.at)}. `
+        + (z === s.base ? 'The gaps to the other cities change from then.' : `After that it is ${gap(c.to - tzOffset(s.base, c.at))}${c.to === tzOffset(s.base, c.at) ? ' as' : c.to > tzOffset(s.base, c.at) ? ' of' : ''} ${tzCity(s.base)} (until then ${gap(c.from - tzOffset(s.base, c.at - 6e4))}).`))));
       // Meeting planner: the base zone's day, one cell per hour.
       const start = tzToUtc(s.base, y, mo, d, 0, 0).ms;
       const { rows: cells, overlap } = tzPlanner(zones, start);
@@ -603,14 +743,67 @@ const TOOLS = {
       if (i == null) return;
       time.value = `${pad(+i)}:00`; run();
     });
+    // Date: a month calendar. Arrows move by day and week, Page Up and Down by month, Enter picks.
+    const [dateBox, dateBtn] = pickBtn(date, 'Choose a date', 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4');
+    const first = (() => { try { const l = new Intl.Locale(navigator.language); return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay % 7 || 0; } catch { return 0; } })();
+    const ymd = (t) => new Date(t).toISOString().slice(0, 10);
+    const utc = (v) => { const [y, mo, d] = v.split('-').map(Number); return y ? Date.UTC(y, mo - 1, d) : Date.UTC(...nowIn(s.base).date.split('-').map((n, k) => +n - (k === 1))); };
+    let at = 0;
+    const cal = popup(dateBtn, dateBox, (pop) => {
+      const d0 = new Date(at), y = d0.getUTCFullYear(), mo = d0.getUTCMonth();
+      const start = Date.UTC(y, mo, 1) - ((new Date(Date.UTC(y, mo, 1)).getUTCDay() - first + 7) % 7) * 864e5;
+      const fmt = (o) => new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', ...o });
+      const nav = (n, label, path) => { const b = h('button', 'tl-pick-btn tl-cal-nav'); b.type = 'button'; b.setAttribute('aria-label', label); b.tabIndex = -1;
+        b.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`; b.addEventListener('click', () => { at = Date.UTC(y, mo + n, 1); cal.show(); }); return b; };
+      const grid = h('div', 'tl-cal-grid');
+      grid.setAttribute('role', 'grid');
+      for (let k = 0; k < 7; k++) { const w = h('span', '', fmt({ weekday: 'narrow' }).format(Date.UTC(2023, 0, 1 + first + k))); w.title = fmt({ weekday: 'long' }).format(Date.UTC(2023, 0, 1 + first + k)); grid.append(w); }
+      const today = nowIn(s.base).date;
+      for (let k = 0; k < 42; k++) {
+        const t = start + k * 864e5, v = ymd(t);
+        const b = h('button', 'tl-cal-day' + (new Date(t).getUTCMonth() !== mo ? ' out' : '') + (v === today ? ' today' : '') + (t === at ? ' active' : ''), String(new Date(t).getUTCDate()));
+        b.type = 'button'; b.tabIndex = -1; b.id = `${pop.id}-d${k}`;
+        b.setAttribute('aria-label', fmt({ dateStyle: 'full' }).format(t));
+        b.setAttribute('aria-selected', v === date.value);
+        b.addEventListener('click', () => pickDate(v));
+        if (t === at) dateBtn.setAttribute('aria-activedescendant', b.id);
+        grid.append(b);
+      }
+      pop.classList.add('tl-cal');
+      pop.replaceChildren(h('div', 'tl-cal-head', nav(-1, 'Previous month', 'm15 6-6 6 6 6'), h('span', '', fmt({ month: 'long', year: 'numeric' }).format(Date.UTC(y, mo, 1))), nav(1, 'Next month', 'm9 6 6 6-6 6')),
+        grid, h('div', 'tl-cal-foot', button('Today', () => pickDate(today))));
+      return (e) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+        if (step) at += step * 864e5;
+        else if (e.key === 'PageUp' || e.key === 'PageDown') { const d = new Date(at); at = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + (e.key === 'PageUp' ? -1 : 1), Math.min(d.getUTCDate(), 28)); }
+        else if (e.key === 'Enter' || e.key === ' ') { pickDate(ymd(at)); return true; }
+        else return false;
+        cal.show();
+        return true;
+      };
+    }, 'dialog');
+    const pickDate = (v) => { cal.hide(); date.value = v; run(); };
+    dateBtn.addEventListener('click', () => { if (cal.open) return cal.hide(); at = utc(date.value); dateBtn.focus(); cal.show(); });
+    // Time: every half hour, shown in both clocks (the field follows the browser's own).
+    const [timeBox, timeBtn] = pickBtn(time, 'Choose a time', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2');
+    timeBtn.setAttribute('aria-haspopup', 'listbox');
+    const clock = menu(timeBtn, timeBox, () => {
+      const [hh, mi] = time.value.split(':').map(Number);
+      const list = Array.from({ length: 48 }, (_, k) => { const hr = k >> 1, mm = k % 2 ? '30' : '00';
+        return [`${pad(hr)}:${mm}`, [`${pad(hr)}:${mm}`, h('span', 'muted', `${hr % 12 || 12}:${mm} ${hr < 12 ? 'am' : 'pm'}`)]]; });
+      return [list, Number.isNaN(hh) ? 18 : hh * 2 + (mi >= 30)];
+    }, (v) => { time.value = v; run(); });
+    timeBtn.addEventListener('click', () => { if (clock.open) return clock.hide(); timeBtn.focus(); clock.show(); });
+    // Alt+Down would open the browser's own picker: open ours instead.
+    for (const [f, b] of [[date, dateBtn], [time, timeBtn]]) f.addEventListener('keydown', (e) => { if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); b.click(); } });
     date.addEventListener('change', run);
     time.addEventListener('change', run);
     time.addEventListener('input', debounce(run));
     const now = button('Now', () => { Object.assign(s, nowIn(s.base)); date.value = s.date; time.value = s.time; run(); });
     const lab = (text, el) => h('label', 'tl-field-wrap', h('span', 'tl-box-title', text), el);
-    root.append(list,
-      bar(lab('Date', date), lab('Time', time), lab('In', base), now),
-      note, res,
+    root.append(
+      bar(lab('Date', dateBox), lab('Time', timeBox), lab('In', base), now),
+      note, res, changes,
       bar(lab('Add a city', add), button('Add', () => add.dispatchEvent(new Event('change')))),
       plan);
     run();

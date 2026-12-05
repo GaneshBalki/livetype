@@ -57,11 +57,18 @@ const tool = (label) => `.toolbar [aria-label="${label}"]`;
 const choose = (label, value, ev = H) => ev(`(() => { const s = document.querySelector('${tool(label)}'); s.value = ${JSON.stringify(String(value))}; s.dispatchEvent(new Event('change')); })()`);
 const viewerSees = (re) => until(async () => re.test(await viewHtml()));
 
+// --- a new session opens as JavaScript with line numbers and a welcome pointing at the viewer link
+check('new session opens as code', await H(`document.querySelector('.mode').value === 'javascript' && !!document.querySelector('#editor .code-gutter')`));
+check('empty session shows welcome', await H(`!document.getElementById('empty-hint').hidden && document.getElementById('hint-link').textContent.includes('/v/')`));
+await choose('Text or code', '');
+await until(() => V(`!document.querySelector('#text .code')`));
+
 // --- host editing basics
 check('host editor editable', await H(`document.getElementById('editor').contentEditable`) === 'true');
 check('host toolbar enabled', await H(`!document.querySelector('.toolbar button').disabled`));
 check('viewer toolbar hidden', await V(`document.querySelector('.toolbar').hidden`));
 await H(`document.getElementById('editor').focus(); document.execCommand('insertText', false, 'hello world. second line')`);
+check('welcome hides once typing starts', await H(`document.getElementById('empty-hint').hidden`));
 check('typing reaches viewer', await viewerSees(/hello world\. second line/), await viewHtml());
 
 // --- each toggle

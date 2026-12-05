@@ -224,6 +224,7 @@ var guides = map[string]*guide{
 		About: []string{
 			"Convert a date and time from one time zone to many cities at once. Search for any of the 400+ time zones by city, by country, or by a short name such as PST, EST or IST. Daylight saving time is worked out for the exact date you pick, so a call in March or November shows the right hour in every city.",
 			"The meeting planner lays out the whole day for each city, hour by hour. Working hours (9:00 to 18:00) are green, and the bottom row shows the hours when everyone is at work, so you can pick a call time that suits the whole team.",
+			"When you have a time, copy a link to it or add it to Google Calendar, Outlook or any calendar app with an .ics file. Whoever opens the link sees the same moment, with their own city added. If a city changes its clocks in the weeks after your date, the tool warns you and shows how the gap changes.",
 		},
 		Steps: []string{
 			"Pick the date and time, and the city or time zone it is in.",
@@ -234,6 +235,8 @@ var guides = map[string]*guide{
 			{"What time is it in another city?", "Click Now, then add the city. The list shows the current time there, its UTC offset and how many hours it is ahead of or behind you."},
 			{"Does it handle daylight saving time?", "Yes. Offsets come from your browser's time zone database for the exact date you pick. If a time does not exist because the clocks go forward, or happens twice because they go back, the tool says so."},
 			{"How do I find a meeting time for teams in different countries?", "Add every team's city. The meeting planner shows each city's working hours in green, and the Everyone row marks the hours when all of them are at work."},
+			{"How do I share a meeting time?", "Click Copy link. The link holds the date, time and cities, and opens in the reader's own time zone, so nobody has to do the sums. Add to calendar does the same for Google Calendar, Outlook or an .ics file."},
+			{"Which time zone is CST or IST?", "Some short names mean more than one zone. IST is India, Ireland or Israel; CST is US Central, China or Cuba. Type the short name and the list shows every meaning, so you can pick the right one."},
 			{"Why does India show half an hour?", "India is 5 hours 30 minutes ahead of UTC, and a few places, such as Nepal, are 45 minutes off the hour. The tool shows these offsets exactly."},
 			{"Is my data sent anywhere?", private},
 		},

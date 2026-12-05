@@ -4,6 +4,30 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.13.0] - 2026-12-04
+
+### Added
+
+- Time Zone Converter: Copy link shares the date, time and cities. The link opens in the reader's own time zone, with their city added to the list.
+- Time Zone Converter: Add to calendar, for Google Calendar, Outlook, or an .ics file for any calendar app. The event holds every city's time and the share link.
+- Time Zone Converter: a warning when a city changes its clocks in the weeks after your date, with how the gap to the other cities changes.
+- Time Zone Converter: short names that mean more than one zone (IST, CST, BST, AST, EST, MST, GST) list every meaning, e.g. IST for India, Ireland or Israel, and the tool tells you which one it picked. About 35 more short names are understood, such as ET, PT, CET, AEDT and NZST.
+
+### Changed
+
+- Every page gets the new modern look. The tools index opens with a big headline, a search field that opens the quick switcher (also on Ctrl K / ⌘K), large group headings with a count, joined tool cards and a closing "Pair on it live" band.
+- Tool pages: each tool now sits in a dark workspace window with a green top edge, its buttons in a title bar and a status line ("Runs in your browser · nothing is uploaded"). Bigger titles, a gradient tool icon and a bolder guide with numbered steps and a joined questions panel.
+- On the home page, two light rays travel along the lines of the background grid to find each other, taking a new route every time. When they meet they flash, change colour and start again. They stop if your device asks for reduced motion.
+- The diff checker uses the same dark window. The privacy page has numbered sections. Live session pages get the green top edge and a soft glow.
+- A new live session opens in Code mode with line numbers, like the home page preview. While it is empty, a short welcome shows the viewer link with a Copy button.
+- Time Zone Converter: the date, time and city pickers are now drawn by the page, so they match the dark theme. Pick a day on a calendar, a time from a half-hour list (24-hour and 12-hour), or a city from a searchable list. All work with the keyboard.
+
+### Fixed
+
+- On phones, some pages were a few pixels wider than the screen and could slide sideways.
+- Time Zone Converter: BST now means British Summer Time (it was read as Bangladesh), and EST, MST and AST follow daylight saving.
+- On phones, tool button bars no longer stick to the top of the screen, where they covered the field you were typing in. On Time Zone and Regex, the second bar no longer slides over the first.
+
 ## [4.12.0] - 2026-12-02
 
 ### Added
@@ -16,7 +40,7 @@ All notable changes to LiveType are recorded here. The format follows
 - The editor, panel and icons now form one square window, with no rounded frame or green glow around the editor.
 - Code documents fill the whole editor, with no box inside the box and no second language bar. The host toolbar gets a Copy icon next to Replay and Download.
 - Live session polish: one toolbar row while a viewer writes, a matching menu for replay speed and downloads, the language list shows every language, the ended notice joins the panel, side-panel text no longer changes the toolbar, and approving a pen request slides the side panel away when nothing else there needs you.
-- Home page gives tools the same weight as live sessions: a new headline, a workbench window with Live, JSON, JWT, Diff and Time tabs that each play a short demo, a "Try it" box that spots what you paste and opens the right tool, and the tools now come right after the top section as one joined panel (compact tiles on phones).
+- New home page: a big centred headline with a "New" link to the latest tool, a dark live-session window that plays out a real session (people join, cursors move, the pen passes to a viewer who fixes a line, reactions pop up, a pasted JWT is decoded in place), a "Your turn" box that spots what you paste and opens the right tool, a strip of key numbers, a compact three-column tools index, and a closing "Start a live session" band.
 - The Text/code, Font and Size menus in the editor toolbar are now flat dropdowns with a check on the current choice. They work with the keyboard (arrows, Enter, Esc, and typing a letter to jump).
 
 ## [4.11.1] - 2026-12-02

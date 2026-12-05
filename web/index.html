@@ -31,80 +31,72 @@
   <span class="end"><a class="nav-link" href="/tools">Tools</a><a class="nav-link" href="/diff">Diff checker</a><button type="button" id="theme-toggle" class="ghost sm theme-toggle" aria-label="Dark mode" title="Toggle dark mode"><svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></span>
 </header>
 <main class="hero">
-  <div class="hero-grid">
-    <div>
-      <p class="kicker">Live&nbsp;sessions · Developer&nbsp;tools · Diff&nbsp;checker</p>
-      <h1>Share code live.<br><em>Decode the rest.</em></h1>
-      <p class="lead">Start a session and people watch you type, ask questions and take the pen. Paste a JWT, JSON or a timestamp and one of over 20 tools makes sense of it.</p>
-      <div class="cta">
-        <button type="button" id="start" class="primary big">Start a live session
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-        <a class="cta-alt" href="/tools">Browse tools</a>
-        <p class="muted small">No account · Nothing to install · Works on any device</p>
-        <p id="error" class="notice" hidden></p>
-      </div>
+  <section class="hero-top" aria-labelledby="hero-title">
+    <a class="eyebrow" href="/tools/timezone"><b>New</b>Time zone converter <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    <h1 id="hero-title">Share code live.<br><em>Decode the rest.</em><span class="hero-caret" aria-hidden="true"></span></h1>
+    <p class="lead">Start a session and people watch you type, react, ask questions and take the pen. Paste a JWT, JSON or a timestamp and one of over 20 tools makes sense of it.</p>
+    <div class="cta">
+      <button type="button" id="start" class="primary big" data-start>Start a live session <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      <a class="cta-alt" href="/tools">Browse 20+ tools</a>
     </div>
+    <p class="muted small hero-note">No account · Nothing to install · Works on any device</p>
+    <p id="error" class="notice" hidden></p>
+  </section>
 
-    <div class="hero-side">
-    <div class="bench">
-      <div class="bench-tabs" role="tablist" aria-label="What you can do">
-        <button type="button" role="tab" id="bt-live" aria-controls="bs-live" aria-selected="true"><i class="bench-dot"></i>Live</button>
-        <button type="button" role="tab" id="bt-json" aria-controls="bs-json" aria-selected="false" tabindex="-1">JSON</button>
-        <button type="button" role="tab" id="bt-jwt" aria-controls="bs-jwt" aria-selected="false" tabindex="-1">JWT</button>
-        <button type="button" role="tab" id="bt-diff" aria-controls="bs-diff" aria-selected="false" tabindex="-1">Diff</button>
-        <button type="button" role="tab" id="bt-time" aria-controls="bs-time" aria-selected="false" tabindex="-1">Time</button>
-      </div>
-      <div class="bench-body">
-        <section class="scene on" role="tabpanel" id="bs-live" aria-labelledby="bt-live">
-          <div class="scene-top"><span class="muted small">greet.js</span><span class="watchers"><i>A</i><i>R</i><i>M</i>3 watching</span></div>
-          <pre class="demo-text"><span class="l1"><b>function</b> greet(name) {</span><span class="l2">  <b>return</b> <i>"Hello, "</i> + name;</span><span class="l3">}</span></pre>
-          <div class="scene-ask"><small>Question from Asha</small>Why not a template string here?</div>
-          <a class="scene-go" href="#start" data-start>Start a live session →</a>
-        </section>
-        <section class="scene" role="tabpanel" id="bs-json" aria-labelledby="bt-json">
-          <div class="scene-top"><span class="muted small">Pasted</span></div>
-          <pre class="j-raw">{"user":"asha","tools":["jwt","diff"],"live":true}</pre>
-          <div class="scene-top"><span class="muted small">Formatted</span><span class="ok small">✓ Valid JSON</span></div>
-          <pre class="j-pretty"><span>{</span><span>  <b>"user"</b>: <i>"asha"</i>,</span><span>  <b>"tools"</b>: [<i>"jwt"</i>, <i>"diff"</i>],</span><span>  <b>"live"</b>: <u>true</u></span><span>}</span></pre>
-          <a class="scene-go" href="/tools/json">Open JSON Formatter →</a>
-        </section>
-        <section class="scene" role="tabpanel" id="bs-jwt" aria-labelledby="bt-jwt">
-          <p class="jwt-tok"><span class="jh">eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9</span>.<span class="jp">eyJzdWIiOiJhc2hhIiwibmFtZSI6IkFzaGEgUmFvIiwiZXhwIjoxODkzNDU2MDAwfQ</span>.<span class="jsig">c2lnbmF0dXJl</span></p>
-          <dl class="jwt-rows">
-            <div class="jh"><dt>alg</dt><dd>HS256</dd></div>
-            <div class="jh"><dt>typ</dt><dd>JWT</dd></div>
-            <div class="jp"><dt>sub</dt><dd>asha</dd></div>
-            <div class="jp"><dt>name</dt><dd>Asha Rao</dd></div>
-            <div class="jp"><dt>exp</dt><dd id="jwt-exp">1 Jan 2030, 00:00 UTC</dd></div>
-          </dl>
-          <a class="scene-go" href="/tools/jwt">Open JWT Decoder →</a>
-        </section>
-        <section class="scene" role="tabpanel" id="bs-diff" aria-labelledby="bt-diff">
-          <div class="scene-top"><span class="muted small">cart.js</span><span class="small"><span class="d-add">+2</span> <span class="d-rem">−1</span></span></div>
-          <pre class="diff-demo"><span><b>function</b> checkout(item, qty) {</span><span>  <b>const</b> price = item.price;</span><span class="rem">− <b>const</b> <del>total</del> = price * qty;</span><span class="add">+ <b>const</b> <ins>subtotal</ins> = price * qty;</span><span class="add">+ <b>const</b> <ins>total = subtotal * (1 + tax);</ins></span><span>  <b>return</b> total;</span><span>}</span></pre>
-          <a class="scene-go" href="/diff">Open Diff Checker →</a>
-        </section>
-        <section class="scene" role="tabpanel" id="bs-time" aria-labelledby="bt-time">
-          <div class="scene-top"><span class="muted small">Unix time, right now</span></div>
-          <p class="t-now" id="t-now">1767225600</p>
-          <p class="t-date muted" id="t-date">Thursday, 1 January 2026</p>
-          <ul class="t-zones" id="t-zones">
-            <li><span>UTC</span><b>00:00</b></li>
-            <li><span>London</span><b>00:00</b></li>
-            <li><span>New York</span><b>19:00</b></li>
-            <li><span>Tokyo</span><b>09:00</b></li>
-          </ul>
-          <a class="scene-go" href="/tools/timestamp">Open Timestamp Converter →</a>
-        </section>
-      </div>
-      <div class="bench-paste">
-        <label for="paste-box">Try it</label>
-        <input id="paste-box" type="text" placeholder="Paste a JWT, JSON or a timestamp" autocomplete="off" spellcheck="false">
-      </div>
-      <p class="bench-hit" id="paste-hit" role="status" hidden></p>
+  <section class="stage" aria-label="Example of a live session">
+    <div class="stage-bar" aria-hidden="true">
+      <span class="pill status" data-state="live">Live</span>
+      <span class="stage-url">devshire.in/v/<b>k7Q2xd</b></span>
+      <span class="stage-who" id="stage-who"><i class="c-asha">A</i><i class="c-ravi">R</i><i class="c-mei">M</i><span>3 watching</span></span>
+      <span class="stage-clock" id="stage-clock">00:18</span>
     </div>
+    <div class="stage-main" aria-hidden="true">
+      <div class="stage-doc" id="stage-doc">
+        <div class="stage-file"><span>greet.js</span><span class="stage-pen c-you" id="stage-pen">You have the pen</span></div>
+        <ol class="sc-lines" id="stage-code">
+          <li><i class="tc">// shared live: they watch, you type</i></li>
+          <li><b class="tk">function</b> <i class="tf">greet</i>(name) {</li>
+          <li>  <b class="tk">return</b> <span id="stage-fix"><i class="ts">`Hello, ${name}!`</i></span>;</li>
+          <li>}</li>
+          <li></li>
+          <li><b class="tk">const</b> token = <i class="ts">"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIi…"</i>;</li>
+        </ol>
+        <div class="stage-paste" id="stage-paste">
+          <div class="sp-head"><span class="sp-tag">JWT</span><span>decoded in place</span></div>
+          <p class="sp-row"><span><small>alg</small>HS256</span><span><small>sub</small>asha</span><span><small>name</small>Asha Rao</span><span><small>expires</small>1 Jan 2030</span></p>
+        </div>
+        <span class="ptr c-ravi" id="ptr-ravi"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1l5.5 14 2-6 6-2z"/></svg><b>Ravi</b></span>
+        <span class="ptr c-mei" id="ptr-mei"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1l5.5 14 2-6 6-2z"/></svg><b>Mei</b></span>
+      </div>
+      <div class="stage-feed">
+        <p class="feed-title">Session activity</p>
+        <ol id="stage-feed">
+          <li><time>00:01</time>You started the session</li>
+          <li><time>00:03</time><b class="c-asha">Asha</b> joined</li>
+          <li><time>00:04</time><b class="c-ravi">Ravi</b> and <b class="c-mei">Mei</b> joined</li>
+          <li><time>00:06</time><b class="c-asha">Asha</b> asked for the pen</li>
+          <li><time>00:07</time>You passed the pen to <b class="c-asha">Asha</b></li>
+          <li><time>00:10</time><b class="c-asha">Asha</b> edited line 3</li>
+          <li><time>00:11</time><b class="c-ravi">Ravi</b> reacted 👏</li>
+          <li><time>00:15</time>You pasted a JWT, decoded in place</li>
+          <li class="feed-q"><time>00:18</time><b class="c-mei">Mei</b> asked: “Can I replay this later?”</li>
+        </ol>
+        <button type="button" class="feed-replay" id="stage-replay" tabindex="-1">↻ Replay</button>
+      </div>
     </div>
-  </div>
+    <div class="bench-paste">
+      <label for="paste-box">Your turn</label>
+      <input id="paste-box" type="text" placeholder="Paste a JWT, JSON or timestamp" autocomplete="off" spellcheck="false">
+    </div>
+    <p class="bench-hit" id="paste-hit" role="status" hidden></p>
+  </section>
+
+  <ul class="proof">
+    <li><b>20+</b><span>developer tools</span></li>
+    <li><b>0</b><span>accounts to make</span></li>
+    <li><b>1</b><span>link to share a session</span></li>
+    <li><b>100%</b><span>of tools run in your browser</span></li>
+  </ul>
 
   <section class="home-tools">
     <div class="home-tools-head"><h2>Developer tools</h2><a href="/tools">See all tools →</a></div>
@@ -127,6 +119,14 @@
       </div>
     </section>
     <p class="uses">Made for <strong>teaching</strong>, <strong>coding interviews</strong>, <strong>pair writing</strong> and <strong>live Q&amp;A</strong>.</p>
+  </section>
+  <section class="final-cta" aria-labelledby="final-title">
+    <h2 id="final-title">Your next pairing session is <em>one link away.</em></h2>
+    <p>Start a session, send the link, and write code together in under a minute.</p>
+    <div class="cta">
+      <button type="button" class="primary big" data-start>Start a live session <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      <a class="cta-alt" href="/tools">Browse tools</a>
+    </div>
   </section>
 </main>
 <footer class="foot tl-foot">

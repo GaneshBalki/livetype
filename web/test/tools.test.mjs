@@ -309,5 +309,27 @@ console.log('tools 4.8 ok');
   assert.deepEqual(T.tzRanges(p.overlap), []);
   assert.deepEqual(T.tzRanges(T.tzPlanner(['Asia/Kolkata', 'Europe/London'], start).overlap), [[15, 18]]);
   assert.deepEqual(T.tzRanges([true, false, true, true]), [[0, 1], [2, 4]]);
+  // Next clock change: to the minute, both ways, and none for zones without daylight saving
+  assert.deepEqual(T.tzNextChange('America/New_York', Date.UTC(2026, 1, 20)), { at: Date.UTC(2026, 2, 8, 7), from: -300, to: -240 });
+  assert.deepEqual(T.tzNextChange('Europe/London', Date.UTC(2026, 9, 1)), { at: Date.UTC(2026, 9, 25, 1), from: 60, to: 0 });
+  assert.deepEqual(T.tzNextChange('Australia/Lord_Howe', Date.UTC(2026, 8, 20)), { at: Date.UTC(2026, 9, 3, 15, 30), from: 630, to: 660 }); // a half-hour change
+  assert.equal(T.tzNextChange('Asia/Kolkata', Date.UTC(2026, 1, 20)), null);
+  assert.equal(T.tzNextChange('America/New_York', Date.UTC(2026, 0, 1)), null); // more than 8 weeks away
+  // Short names with several meanings are all listed, the usual one first
+  const names = T.tzSearchNames(zones);
+  assert.deepEqual(names.filter((n) => n.startsWith('IST,')), ['IST, India (Asia/Kolkata)', 'IST, Ireland (Europe/Dublin)', 'IST, Israel (Asia/Jerusalem)']);
+  assert.equal(find('IST, Israel (Asia/Jerusalem)'), 'Asia/Jerusalem');
+  assert.equal(find('IST'), 'Asia/Kolkata');
+  assert.equal(find('EST'), 'America/New_York'); assert.equal(find('AST'), 'America/Halifax'); assert.equal(find('Etc/GMT+5'), 'Etc/GMT+5');
+  for (const [k, list] of Object.entries(T.TZ_ALSO)) { assert.equal(T.tzName(T.tzFind(k, zones)), list[0][1], k); list.forEach(([, z]) => assert.ok(T.tzValid(z), z)); }
+  // Calendar: UTC times, escaped text, folded lines
+  const a = Date.UTC(2026, 11, 5, 7), b = a + 36e5;
+  const ics = T.icsEvent('Sync, weekly; team', a, b, 'x'.repeat(100) + '\nnext', 0);
+  assert.match(ics, /\r\nDTSTART:20261205T070000Z\r\nDTEND:20261205T080000Z\r\n/);
+  assert.match(ics, /SUMMARY:Sync\\, weekly\\; team\r\n/);
+  assert.ok(ics.split('\r\n').every((l) => l.length <= 75));
+  assert.ok(ics.replace(/\r\n /g, '').includes('x'.repeat(88) + '\\nnext'));
+  assert.equal(new URL(T.gcalUrl('M', a, b, 'd')).searchParams.get('dates'), '20261205T070000Z/20261205T080000Z');
+  assert.equal(new URL(T.outlookUrl('M', a, b, 'd')).searchParams.get('startdt'), '2026-12-05T07:00:00.000Z');
   console.log('time zones ok');
 }
