@@ -31,6 +31,31 @@ const p = urlParts('https://devshire.in:8080/a%20b?q=hello%20world&q=2&x#top');
 assert.deepEqual([p.protocol, p.host, p.path, p.hash], ['https', 'devshire.in:8080', '/a b', 'top']);
 assert.deepEqual(p.params, [['q', 'hello world'], ['q', '2'], ['x', '']]);
 assert.equal(urlParts('just text'), null);
+{ // 4.13: encode styles, layers, IDN hosts, rebuilt query
+  const T = await import('../js/toolcore.js');
+  const { domainToUnicode } = await import('node:url');
+  const v = "it's (a) b*!~";
+  assert.equal(T.urlEncode(v, 'strict'), 'it%27s%20%28a%29%20b%2A%21~');
+  assert.equal(T.urlEncode(v, 'form'), 'it%27s+%28a%29+b*%21%7E');
+  assert.equal(T.urlEncode(v, true), T.urlEncode(v, 'component'));
+  for (const st of ['component', 'strict']) assert.equal(T.urlDecode(T.urlEncode(v + 'é/?&=', st)), v + 'é/?&=');
+  assert.equal(T.urlDecode(T.urlEncode(v + ' é', 'form'), true), v + ' é');
+  assert.equal(T.urlLayers('a%2520b'), 2); assert.equal(T.urlLayers('a%20b'), 1); assert.equal(T.urlLayers('a b'), 0); assert.equal(T.urlLayers('100%'), 0);
+  for (const host of ['xn--mnchen-3ya.de', 'xn--80ak6aa92e.com', 'xn--fsqu00a.xn--3lr804guic', 'xn--n3h.net', 'xn--ls8h.la', 'example.com', 'xn--zz.bad']) {
+    if (host !== 'xn--zz.bad') assert.equal(T.hostUnicode(host), domainToUnicode(host), host);
+  }
+  assert.equal(T.hostUnicode('xn--zz.bad'), 'xn--zz.bad'); // undecodable labels stay as they are
+  assert.match(T.hostLookalike('аррӏе.com'), /Cyrillic letters that look Latin. It reads like apple\.com,/);
+  assert.match(T.hostLookalike('pаypal.com'), /mixes Latin and Cyrillic letters. It reads like paypal\.com,/);
+  assert.match(T.hostLookalike('gοοgle.com'), /Latin and Greek/);
+  assert.equal(T.hostLookalike('münchen.de'), '');
+  assert.equal(T.hostLookalike('例子.com'), '');
+  const q = urlParts('https://xn--80ak6aa92e.com:8443/x');
+  assert.equal(q.hostUnicode, 'аррӏе.com:8443'); assert.equal(q.host, 'xn--80ak6aa92e.com:8443'); assert.ok(q.lookalike);
+  assert.equal(urlParts('https://example.com').hostUnicode, '');
+  assert.equal(T.urlWithParams('https://x.io/p?a=1#h', [['q', 'red shoes&co'], ['flag', ''], ['', '']]), 'https://x.io/p?q=red%20shoes%26co&flag#h');
+  assert.equal(T.urlWithParams('https://x.io/p?a=1', []), 'https://x.io/p');
+}
 
 // JWT
 const tok = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
@@ -64,13 +89,53 @@ assert.equal(regexRun('a', '', 'aaa').matches.length, 1);
 assert.equal(regexRun('x*', 'g', 'abc').matches.length, 4);
 assert.ok(regexRun('(', 'g', 'x').error);
 assert.equal(regexRun('a', 'g', 'a'.repeat(5000)).capped, true);
+{ // 4.13: explanation, other languages, paste, tests, links
+  const { regexExplain, regexPort, regexCode, regexPaste, packLink, unpackLink } = await import('../js/toolcore.js');
+  const ex = regexExplain('^(?<user>\\w+)@(\\w+)\\.com$', '');
+  assert.deepEqual(ex.map((x) => [x.depth, x.src]), [[0, '^'], [0, '(?<user>'], [1, '\\w+'], [0, '@'], [0, '('], [1, '\\w+'], [0, '.com'], [0, '$']]);
+  assert.match(ex[1].text, /named "user"/);
+  const port = regexPort('(?<=a)\\d+(?<n>x)\\k<n>', 'u');
+  assert.ok(port.Go.some((t) => /no lookbehind/.test(t)) && port.Go.some((t) => /no backreferences/.test(t)));
+  assert.ok(port.Python.some((t) => /\(\?P<name>/.test(t)));
+  assert.deepEqual(regexPort('abc', '').Java, []);
+  const code = regexCode('a/"b\\d', 'gi');
+  assert.equal(code.JavaScript, '/a\\/"b\\d/gi');
+  assert.equal(code.Go, 'regexp.MustCompile(`(?i)a/"b\\d`)');
+  assert.equal(code['.NET'], 'new Regex(@"a/""b\\d", RegexOptions.IgnoreCase)');
+  assert.equal(new RegExp(JSON.parse(code.Java.slice(16, code.Java.indexOf(', Pattern')))).source, 'a\\/"b\\d');
+  assert.deepEqual(regexPaste('/a\\/b/gi'), { pattern: 'a\\/b', flags: 'gi', from: 'a JavaScript regex literal' });
+  assert.equal(regexPaste('"\\\\d+"').pattern, '\\d+');
+  assert.equal(regexPaste('"[^"]*"'), null);
+  assert.deepEqual(regexRun('^\\d+$', '', '', null, 1000, { yes: ['12', 'x'], no: ['a', '3'] }).tests, { yes: [true, false], no: [false, true] });
+  const st = { p: 'ü+', f: 'gu', t: 'x'.repeat(3000), y: 'üü' };
+  const z = await packLink(st);
+  assert.ok(z.length < 200 && /^[\w-]+$/.test(z));
+  assert.deepEqual(await unpackLink(z), st);
+}
 assert.deepEqual(splitWords('HTTPServer_userID-name value'), ['HTTP', 'Server', 'user', 'ID', 'name', 'value']);
 assert.equal(convertCase('hello world\nuser_id', 'camel'), 'helloWorld\nuserId');
 assert.equal(convertCase('helloWorld', 'constant'), 'HELLO_WORLD');
-assert.equal(convertCase('my-var name', 'title'), 'My Var Name');
+assert.equal(convertCase('my-var', 'title'), 'My Var'); // a code name alone on a line still splits
+// Prose keeps punctuation, acronyms and words like iPhone; title case keeps small words lower case
+const prose = "Don't stop, the war of the worlds! iPhone and NASA.";
+assert.equal(convertCase(prose, 'title'), "Don't Stop, the War of the Worlds! iPhone and NASA.");
+assert.equal(convertCase(prose, 'sentence'), "Don't stop, the war of the worlds! iPhone and NASA.");
+assert.equal(convertCase(prose, 'upper'), "DON'T STOP, THE WAR OF THE WORLDS! IPHONE AND NASA.");
+assert.equal(convertCase('a tale of two cities: the end of an era', 'title'), 'A Tale of Two Cities: The End of an Era');
+assert.equal(convertCase('what is it? i think so. THE END', 'sentence'), 'What is it? I think so. THE END');
+assert.equal(convertCase('THE QUICK FOX. JUMPS', 'sentence'), 'The quick fox. Jumps');
+assert.equal(convertCase('user_id\nHTTPServerError', 'title'), 'User Id\nHttp Server Error');
+assert.equal(convertCase("don't stop", 'camel'), 'dontStop');
 const st = textStats("Hello world. It's a test!\n\nSecond para here");
 assert.deepEqual([st.words, st.sentences, st.paragraphs, st.lines], [8, 3, 2, 3]);
 assert.equal(textStats('').words, 0);
+// Graphemes, CJK words, abbreviations, bytes
+const emo = textStats('👨‍👩‍👧 🇮🇳 héllo');
+assert.deepEqual([emo.chars, emo.noSpaces, emo.words, emo.bytes], [9, 7, 1, 34]);
+assert.ok(textStats('我爱北京天安门').words >= 3);
+assert.equal(textStats('Dr. Smith paid $3.50 for it, e.g. a pen. Then he left.').sentences, 2);
+assert.equal(textStats('A well-known well-known word').words, 4);
+assert.equal(textStats('A well-known well-known word').unique, 3);
 assert.equal(mdToHtml('# Hi *there*'), '<h1>Hi <em>there</em></h1>');
 assert.equal(mdToHtml('<script>alert(1)</script>'), '<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>');
 assert.equal(mdToHtml('[x](javascript:alert(1))').includes('href'), false);
@@ -102,14 +167,15 @@ assert.deepEqual(jsonDiff([1], [1, 2]).map((d) => d.path), ['.[1]']);
 assert.equal(jsonDiff(Array(5000).fill(0), Array(5000).fill(1)).length, 1000);
 let c = cronParse('*/15 9-17 * * MON-FRI');
 assert.equal(c.text, 'Every 15 minutes past every hour from 9 through 17 on Monday through Friday.');
-assert.deepEqual(cronNext(c.fields, Date.UTC(2026, 11, 4, 17, 50), 2, true).map((d) => d.toISOString()), ['2026-12-07T09:00:00.000Z', '2026-12-07T09:15:00.000Z']);
+const iso = (r) => r.map((x) => x.date.toISOString());
+assert.deepEqual(iso(cronNext(c, Date.UTC(2026, 11, 4, 17, 50), 2, 'UTC')), ['2026-12-07T09:00:00.000Z', '2026-12-07T09:15:00.000Z']);
 c = cronParse('0 9 1 * MON'); // both day fields set: either matches
-assert.equal(cronNext(c.fields, Date.UTC(2026, 11, 1, 10), 1, true)[0].toISOString(), '2026-12-07T09:00:00.000Z');
+assert.equal(iso(cronNext(c, Date.UTC(2026, 11, 1, 10), 1, 'UTC'))[0], '2026-12-07T09:00:00.000Z');
 assert.equal(cronParse('@daily /bin/backup --all').command, '/bin/backup --all');
 assert.equal(cronParse('0 8,18 * * 7').text, 'At 08:00 and 18:00 on Sunday.');
-assert.deepEqual(cronNext(cronParse('0 0 30 2 *').fields, 0, 1, true), []);
+assert.deepEqual(cronNext(cronParse('0 0 30 2 *'), 0, 1, 'UTC'), []);
 assert.throws(() => cronParse('60 * * * *'), /0–59/);
-assert.throws(() => cronParse('0 */5 * * * *'), /Quartz/);
+assert.throws(() => cronParse('0 */5 * * * *', 'unix'), /Quartz/);
 let v = jsonToCsv('{"data":[{"id":1,"user":{"name":"A, B"},"tags":["x"]},{"id":2,"note":"say \\"hi\\"\\nbye"}]}');
 assert.equal(v.out, 'id,user.name,tags,note\n1,"A, B","[""x""]",\n2,,,"say ""hi""\nbye"');
 assert.equal(v.from, 'data');
@@ -154,6 +220,53 @@ console.log('tools 4.8 ok');
   assert.throws(() => parseCurl('curl -H'), /needs a value/);
   assert.throws(() => parseCurl('curl -s'), /No URL/);
   assert.match(parseCurl('curl x.io -d @body.json').notes[0], /body\.json/);
+  {
+    const { parseRequest, redactReq } = await import('../js/toolcore.js');
+    // PowerShell, as Chrome copies it: backtick continuations, a session with a UserAgent, a cookie, a header table
+    const ps = parseRequest("$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession\n$session.UserAgent = \"Bot/1\"\n$session.Cookies.Add((New-Object System.Net.Cookie(\"sid\", \"9\", \"/\", \"x.io\")))\nInvoke-WebRequest -UseBasicParsing -Uri \"https://x.io/a\" `\n-Method POST `\n-WebSession $session `\n-Headers @{\n\"X-A\"=\"1\"\n  \"accept\"=\"*/*\"\n} `\n-ContentType \"application/json\" `\n-Body \"{`\"a`\":1}\" -TimeoutSec 5");
+    assert.equal(ps.from, 'PowerShell');
+    assert.equal(ps.method, 'POST');
+    assert.equal(ps.url, 'https://x.io/a');
+    assert.equal(ps.body, '{"a":1}');
+    assert.equal(ps.timeout, 5);
+    const hs = Object.fromEntries(ps.headers.map(([k, v]) => [k.toLowerCase(), v]));
+    assert.equal(hs['user-agent'], 'Bot/1'); assert.equal(hs.cookie, 'sid=9'); assert.equal(hs['x-a'], '1'); assert.equal(hs['content-type'], 'application/json');
+    // fetch, as Chrome copies it: pseudo headers dropped, referrer becomes a header, never eval'd
+    const f = parseRequest('fetch("https://x.io/b", {\n  "headers": {"accept": "*/*", ":authority": "x.io", "x-t": "2"},\n  "referrer": "https://x.io/",\n  "body": "q=1",\n  "method": "PUT",\n  "credentials": "include"\n});');
+    assert.equal(f.from, 'fetch'); assert.equal(f.method, 'PUT'); assert.equal(f.body, 'q=1');
+    assert.deepEqual(f.headers.map(([k]) => k.toLowerCase()).sort(), ['accept', 'referer', 'x-t']);
+    assert.ok(f.notes.some((n) => /cookie/i.test(n)));
+    assert.throws(() => parseRequest('fetch(alert(1))'));
+    // -u loses to an explicit Authorization header, as in curl (else PowerShell gets a duplicate key)
+    const both = parseRequest("curl https://x.io -u a:b -H 'Authorization: Bearer t'");
+    assert.equal(both.user, ''); assert.doesNotThrow(() => CURL_LANGS.powershell[1](both));
+    // timeouts and -L reach every target
+    const t = parseRequest("curl -L -m 10 --connect-timeout 2.5 https://x.io");
+    assert.match(CURL_LANGS.javascript[1](t), /AbortSignal\.timeout\(10000\)/);
+    assert.match(CURL_LANGS.python[1](t), /timeout=\(2\.5, 10\)/);
+    assert.match(CURL_LANGS.httpx[1](t), /follow_redirects=True/);
+    assert.match(CURL_LANGS.go[1](t), /Timeout: 10 \* time\.Second/);
+    assert.match(CURL_LANGS.php[1](t), /CURLOPT_FOLLOWLOCATION => true/);
+    assert.match(CURL_LANGS.java[1](t), /Redirect\.NORMAL/);
+    assert.match(CURL_LANGS.csharp[1](t), /TimeSpan\.FromSeconds\(10\)/);
+    assert.match(CURL_LANGS.rust[1](t), /connect_timeout\(Duration::from_millis\(2500\)\)/);
+    assert.match(CURL_LANGS.powershell[1](t), /-TimeoutSec 10/);
+    assert.match(CURL_LANGS.curl[1](t), /-L \\\n {2}-m 10 \\\n {2}--connect-timeout 2\.5/);
+    assert.throws(() => parseRequest('curl -m abc https://x.io'));
+    // every target runs on a busy request without throwing, and its output carries the URL
+    const busy = parseRequest(`curl 'https://x.io/o?api_key=k1&n=2' -H 'Authorization: Bearer abc.def' -H 'Cookie: s=1; t=2' -H 'Content-Type: application/json' -d '{"user":"a","password":"p","n":1}' -u bob:pw -F 'f=@a.txt' -k --compressed`);
+    for (const [k, [, gen]] of Object.entries(CURL_LANGS)) assert.match(gen(busy), /x\.io\/o/, k);
+    // Hide secrets: names listed, values gone, harmless values kept
+    const red = redactReq(parseRequest(`curl 'https://x.io/o?api_key=k1&n=2' -H 'Authorization: Bearer abc.def' -H 'Cookie: s=1; t=2' -H 'X-Api-Key: zz' -H 'Content-Type: application/json' -d '{"user":"a","password":"p","n":1}' -u bob:pw`));
+    const code = CURL_LANGS.curl[1](red.req);
+    for (const secret of ['k1', 'abc.def', 's=1', 'zz', '"p"', 'bob:pw']) assert.ok(!code.includes(secret), secret);
+    for (const keep of ['n=2', 'Bearer [hidden]', '"user":"a"']) assert.ok(code.includes(keep), keep);
+    assert.deepEqual(red.hidden.sort(), ['Authorization', 'Cookie', 'X-Api-Key', 'api_key', 'password']);
+    assert.equal(redactReq(parseRequest('curl -u bob:pw https://x.io')).req.user, 'bob:[hidden]');
+    assert.equal(detectPaste('fetch("https://x.io")')?.slug, 'curl');
+    assert.equal(detectPaste('Invoke-WebRequest -Uri "https://x.io"')?.slug, 'curl');
+    assert.equal(detectPaste('fetch the dog')?.slug ?? null, null);
+  }
 
   assert.equal(sqlFormat("select a, count(*) from t where x = 'a, b' and y between 1 and 2 group by a"),
     "SELECT\n  a,\n  COUNT(*)\nFROM\n  t\nWHERE\n  x = 'a, b'\n  AND y BETWEEN 1 AND 2\nGROUP BY\n  a");
@@ -162,6 +275,45 @@ console.log('tools 4.8 ok');
   assert.equal(sqlFormat('select a,\n  b -- note\nfrom t', { minify: true }), 'SELECT a, b /* note */ FROM t');
   assert.equal(sqlFormat('insert into t (a, b) values (1, -2)'), 'INSERT INTO\n  t (a, b)\nVALUES\n  (1, -2)');
   assert.equal(sqlFormat('select x::int, :id from "Select"'), 'SELECT\n  x::int,\n  :id\nFROM\n  "Select"');
+  {
+    const { sqlTokens, sqlCheck, SQL_DIALECTS } = await import('../js/toolcore.js');
+    // CASE: WHEN/ELSE on their own lines, END under CASE; AND inside CASE stays put
+    assert.equal(sqlFormat("select case when a = 1 and b then 'x' else 'y' end as k, sum(case when p then 1 end) n from t"),
+      "SELECT\n  CASE\n    WHEN a = 1 AND b THEN 'x'\n    ELSE 'y'\n  END AS k,\n  SUM(CASE\n    WHEN p THEN 1\n  END) n\nFROM\n  t");
+    // CREATE TABLE: one column per line; type commas, CHECK and ON DELETE SET NULL stay inside
+    assert.equal(sqlFormat('create table t (id int primary key, p numeric(10,2), u int references u(id) on delete set null, check (p > 0 and p < 9));'),
+      'CREATE TABLE t (\n  id int PRIMARY KEY,\n  p numeric(10, 2),\n  u int REFERENCES u(id) ON DELETE SET NULL,\n  CHECK (p > 0 AND p < 9)\n);');
+    // dialects: T-SQL [names], #temp and GO; MySQL # comments and \' strings; Postgres $$ bodies kept as typed
+    assert.equal(sqlFormat('select [from] from #t\ngo\nselect 1', { dialect: 'tsql' }), 'SELECT\n  [from]\nFROM\n  #t\nGO\n\nSELECT\n  1');
+    assert.equal(sqlFormat("select a # x, y\n, 'it\\'s, ok' from t", { dialect: 'mysql' }), "SELECT\n  a, # x, y\n  'it\\'s, ok'\nFROM\n  t");
+    assert.ok(sqlFormat('create function f() returns int as $$ begin\n  return 1;  -- keep, select\nend $$ language plpgsql', { dialect: 'postgres' }).includes('$$ begin\n  return 1;  -- keep, select\nend $$'));
+    // stored procedures and DELIMITER blocks pass through unchanged
+    const proc = 'CREATE PROCEDURE p AS BEGIN select a,b from t; IF 1=1 BEGIN select 2; END; END;';
+    assert.equal(sqlFormat(proc + ' select 3', { dialect: 'tsql' }), proc + '\n\nSELECT\n  3');
+    const block = 'DELIMITER //\nCREATE PROCEDURE p() BEGIN select a,b from t; END //\nDELIMITER ;';
+    assert.equal(sqlFormat(`select 1;\n${block}\nselect 2`, { dialect: 'mysql' }), `SELECT\n  1;\n\n${block}\n\nSELECT\n  2`);
+    // Strip comments keeps optimizer hints; minify never glues "- -1" into a comment
+    assert.equal(sqlFormat('select /*+ index(t) */ a -- note\nfrom t /* x */', { strip: true, minify: true }), 'SELECT /*+ index(t) */ a FROM t');
+    assert.ok(!sqlFormat('select - -1, 2 / *x', { minify: true }).match(/--|\/\*/));
+    assert.equal(sqlFormat('select a from t\ngo\nselect b', { dialect: 'tsql', minify: true }), 'SELECT a FROM t\nGO\nSELECT b');
+    // round trip: in every dialect formatting only changes spaces, line breaks and keyword case
+    const samples = ["select a.\"Mixed Name\", 'It''s', `b`, x::int, $1, :p, -1, a->>'k' from t where a between 1 and 2 or b like 'x%' -- c\n, z",
+      "with r as (select 1 n union all select n + 1 from r where n < 5) select n, case n when 1 then 'one' else 'many' end from r order by n desc limit 3",
+      "insert into t (a, b) values (1, 'x'), (2, 'y') on conflict (a) do update set b = excluded.b returning *; update t set a = a + 1 where b in (select b from u)",
+      "create table x (a int not null default 0, b text, primary key (a)); select [a], #b, @c from [x] -- tail", "select v:a.b, $$ q $$ from t qualify rank() over (order by a) = 1"];
+    const norm = (q, d) => { const ts = sqlTokens(q, d).map((x) => x.t); const isC = (t) => /^(--|\/\*|#|\/\/)/.test(t) && !(d === 'tsql' && t[0] === '#') && !(d !== 'mysql' && d !== 'bigquery' && t[0] === '#') && !(d !== 'snowflake' && t.startsWith('//'));
+      return [ts.filter((t) => !isC(t)).map((t) => (/^\w+$/.test(t) ? t.toLowerCase() : t)).join(' '), ts.filter(isC).sort().join('\n')]; };
+    for (const d of Object.keys(SQL_DIALECTS)) for (const q of samples) for (const kw of ['upper', 'lower']) assert.deepEqual(norm(sqlFormat(q, { dialect: d, kw }), d), norm(q, d), `${d}: ${q}`);
+    // error hints: where the query breaks, by line and column
+    assert.deepEqual(sqlCheck("select (a\nfrom t where x = 'abc"), [{ line: 1, col: 8, msg: 'this ( is never closed.' }, { line: 2, col: 18, msg: 'this string is never closed.' }]);
+    assert.deepEqual(sqlCheck('select a) from t').map((x) => x.msg), ['this ) has no matching (.']);
+    assert.deepEqual(sqlCheck('select case when a then 1 from t').map((x) => x.msg), ['this CASE has no END.']);
+    assert.deepEqual(sqlCheck('select [a from t', 'tsql').map((x) => x.msg), ['this [name is never closed with ].']);
+    assert.deepEqual(sqlCheck("select 'it\\'s' from t", 'mysql'), []);
+    assert.equal(sqlCheck("select 'it\\'s' from t").length, 1);  // standard SQL has no backslash escapes
+    assert.deepEqual(sqlCheck('select $$ x', 'postgres').map((x) => x.msg), ['this $$ block is never closed with $$.']);
+    assert.deepEqual(sqlCheck("select a, 'x', [b] from t where (c = 1)", 'tsql'), []);
+  }
 
   const slug = (t) => detectPaste(t)?.slug ?? null;
   assert.equal(slug('curl https://x.io'), 'curl');
@@ -213,6 +365,29 @@ console.log('tools 4.8 ok');
   assert.throws(() => T.password({ sets: [] }), /at least one/);
   assert.deepEqual(T.passwordStrength({ length: 16, sets: ['lower', 'upper', 'digits', 'symbols'] }), { bits: 104, label: 'Very strong' });
   assert.equal(T.passwordStrength({ length: 8, sets: ['lower'] }).label, 'Weak');
+  // B11: custom symbols, leave-out, passphrase, PIN
+  for (let i = 0; i < 100; i++) {
+    const p = T.password({ length: 30, sets: ['lower', 'symbols'], sym: '!@# a1', exclude: 'aeiou' });
+    assert.match(p, /^[b-df-hj-np-tv-z!@#]{30}$/, p);
+    assert.match(p, /[!@#]/);
+  }
+  assert.equal(T.passwordStrength({ length: 10, sets: ['symbols'], sym: '!!@@' }).bits, 10); // duplicates count once: 2 symbols
+  assert.equal(T.passwordStrength({ length: 10, sets: ['digits'], exclude: '0123456789' }).bits, 0);
+  const W = (await import('../js/words.js')).default.split(' ');
+  assert.equal(W.length, 7776);
+  assert.equal(new Set(W).size, 7776);
+  const pp = T.passphrase(W, { words: 6, sep: '-' });
+  assert.ok(pp.split('-').length >= 6 && pp.split('-').every((w) => /^[a-z]+$/.test(w)), pp);
+  const pc = T.passphrase(W, { words: 4, sep: ' ', cap: true, digit: true });
+  assert.equal(pc.split(' ').length, 4);
+  assert.ok(pc.split(' ').every((w) => /^[A-Z][a-z-]*\d?$/.test(w)) && (pc.match(/\d/g) || []).length === 1, pc);
+  assert.deepEqual(T.passphraseStrength(7776, { words: 6 }), { bits: 78, label: 'Strong' });
+  assert.equal(T.passphraseStrength(7776, { words: 6, digit: true }).bits, 83);
+  assert.match(T.pin(8), /^\d{8}$/);
+  assert.deepEqual(T.pinStrength(6), { bits: 20, label: 'Weak' });
+  // every word is equally likely: a quick check that the picks spread over the whole list
+  const seen = new Set(); for (let i = 0; i < 4000; i++) seen.add(T.passphrase(W, { words: 1 }));
+  assert.ok(seen.size > 3000, seen.size);
 
   // Colour
   const fmt = (s) => { const c = T.colorParse(s); return c && T.colorFormats(c); };
@@ -225,6 +400,47 @@ console.log('tools 4.8 ok');
   assert.equal(T.contrast(T.colorParse('#000'), T.colorParse('#fff')), 21);
   assert.equal(T.detectPaste('#16794a')?.slug, 'color');
   assert.equal(T.detectPaste('rgb(1, 2, 3)')?.slug, 'color');
+  // CSS Color 4: known values for sRGB red (CSS Color 4 spec examples)
+  const info = (t) => { const c = T.colorRead(t); return c && T.colorInfo(c); };
+  const red = info('#f00');
+  assert.equal(red.oklch, 'oklch(62.8% 0.25768 29.23)');
+  assert.equal(red.lab, 'lab(54.29 80.8 69.89)');
+  assert.equal(red.p3, 'color(display-p3 0.9175 0.2003 0.1386)');
+  assert.equal(red.hwb, 'hwb(0 0% 0%)');
+  assert.equal(red.gamut, 'srgb');
+  for (const t of ['oklch(62.8% 0.25768 29.23)', 'oklch(0.628 0.25768 29.23deg)', 'lab(54.29 80.8 69.89)', 'lch(54.29 106.84 40.86)', 'color(srgb 1 0 0)', 'color(srgb-linear 1 0 0)', 'hwb(0 0% 0%)', 'hwb(1turn 0 0)', 'oklab(62.8% 0.22486 0.12585)'])
+    assert.equal(info(t)?.hex, '#ff0000', t);
+  assert.equal(info('oklch(50% 0.1 120 / 50%)').hex.length, 9);
+  assert.equal(info('lch(50% 50% 0.5turn / .25)').lch, 'lch(50 75 180 / 0.25)');
+  assert.equal(info('oklch(50% 0 0)').oklch, 'oklch(50% 0 0)'); // grey: no hue
+  for (const bad of ['oklch(1 2)', 'lab(1 2 3 / 4 / 5)', 'color(cmyk 1 0 0)', 'lab(1deg 2 3)', 'oklch(a b c)', 'hwb()']) assert.equal(T.colorRead(bad), null, bad);
+  // wide gamut: P3 red is outside sRGB; HEX falls back to the nearest sRGB colour, OKLCH keeps the exact one
+  const p3red = info('color(display-p3 1 0 0)');
+  assert.equal(p3red.gamut, 'p3');
+  assert.equal(p3red.fit, true);
+  assert.equal(p3red.p3, 'color(display-p3 1 0 0)');
+  assert.match(p3red.hex, /^#ff[0-2][0-9a-f][0-2][0-9a-f]$/);
+  assert.equal(info('oklch(70% 0.4 145)').gamut, 'wide');
+  assert.equal(info('color(rec2020 0 1 0)').gamut, 'rec2020');
+  assert.equal(info('oklch(100% 0.2 30)').hex, '#ffffff');
+  // every format we print reads back to the same HEX, still inside sRGB
+  for (let i = 0; i < 400; i++) {
+    const hx = '#' + ((i * 2654435761) >>> 8).toString(16).padStart(6, '0').slice(-6), f = info(hx);
+    for (const k of ['oklch', 'oklab', 'lab', 'lch', 'p3', 'hex']) { const g = info(f[k]); assert.equal(g.hex, hx, `${hx} via ${f[k]}`); assert.equal(g.gamut, 'srgb', f[k]); }
+  }
+  // shades: 11 steps, lightest to darkest, the input keeps its own step unchanged
+  const sh = T.colorShades(T.colorRead('#3b82f6'));
+  assert.deepEqual(sh.map((x) => x.step), T.SHADE_STEPS);
+  assert.deepEqual(sh.filter((x) => x.self).map((x) => [x.step, x.hex]), [[500, '#3b82f6']]);
+  const Ls = sh.map((x) => parseFloat(x.oklch.slice(6)));
+  assert.ok(Ls.every((l, i) => i === 0 || l < Ls[i - 1]), Ls.join());
+  assert.ok(T.colorShades(T.colorRead('color(display-p3 0 1 0)')).every((x) => /^#[0-9a-f]{6}$/.test(x.hex)));
+  // contrast after blending: 50% black on white is mid grey
+  const [fg, bg] = T.blend(T.colorParse('#00000080'), T.colorParse('#fff'));
+  assert.deepEqual([fg, bg], [{ r: 127, g: 127, b: 127, a: 1 }, { r: 255, g: 255, b: 255, a: 1 }]);
+  assert.deepEqual(T.blend(T.colorParse('#000'), T.colorParse('#ffffff00'))[1], { r: 255, g: 255, b: 255, a: 1 });
+  for (const t of ['oklch(62.8% 0.258 29.2)', 'lab(54 80 70)', 'color(display-p3 1 0 0)', 'hwb(0 0% 0%)']) assert.equal(T.detectPaste(t)?.slug, 'color', t);
+  assert.notEqual(T.detectPaste('color(1)')?.slug, 'color');
 
   // JSON to TypeScript
   const ts = T.jsonToTs('{"id":1,"tags":["a"],"orders":[{"sku":"A","qty":2},{"sku":"B","gift":true}],"my-key":null,"mix":[1,"a"]}').out;
@@ -309,6 +525,18 @@ console.log('tools 4.8 ok');
   assert.deepEqual(T.tzRanges(p.overlap), []);
   assert.deepEqual(T.tzRanges(T.tzPlanner(['Asia/Kolkata', 'Europe/London'], start).overlap), [[15, 18]]);
   assert.deepEqual(T.tzRanges([true, false, true, true]), [[0, 1], [2, 4]]);
+  // Weekends: Sunday in London is off; Friday in Riyadh is off, Sunday is a work day there.
+  const sun = T.tzToUtc('Europe/London', 2026, 12, 6, 0, 0).ms, fri = T.tzToUtc('Asia/Riyadh', 2026, 12, 4, 0, 0).ms;
+  assert.equal(T.tzPlanner(['Europe/London'], sun).rows[0][10].off, true); assert.equal(T.tzPlanner(['Europe/London'], sun).rows[0][10].work, false);
+  assert.equal(T.tzPlanner(['Asia/Riyadh'], fri).rows[0][10].off, true);
+  assert.equal(T.tzPlanner(['Asia/Riyadh'], T.tzToUtc('Asia/Riyadh', 2026, 12, 6, 0, 0).ms).rows[0][10].work, true);
+  // Custom hours: Kolkata 8:00 to 17:00
+  const k8 = T.tzPlanner(['Asia/Kolkata'], start, { 'Asia/Kolkata': [480, 1020] }).rows[0];
+  assert.equal(k8[8].work, true); assert.equal(k8[16].work, true); assert.equal(k8[17].work, false);
+  // Best hour with no overlap (Kolkata, London, New York): two of three at work, and New York not at night
+  const best = T.tzBest(p.rows);
+  assert.equal(best.work, 2); assert.equal(p.rows[2][best.i].night, false);
+  assert.equal(T.tzBest(p.rows.slice(0, 1)), null);
   // Next clock change: to the minute, both ways, and none for zones without daylight saving
   assert.deepEqual(T.tzNextChange('America/New_York', Date.UTC(2026, 1, 20)), { at: Date.UTC(2026, 2, 8, 7), from: -300, to: -240 });
   assert.deepEqual(T.tzNextChange('Europe/London', Date.UTC(2026, 9, 1)), { at: Date.UTC(2026, 9, 25, 1), from: 60, to: 0 });
@@ -333,3 +561,365 @@ console.log('tools 4.8 ok');
   assert.equal(new URL(T.outlookUrl('M', a, b, 'd')).searchParams.get('startdt'), '2026-12-05T07:00:00.000Z');
   console.log('time zones ok');
 }
+
+// Batch 2: data correctness
+{
+  const T = await import('../js/toolcore.js');
+  // Timestamp: unit override and the zone a date was read in
+  assert.equal(T.parseTime('1516239022', 'milliseconds').date.getTime(), 1516239022);
+  assert.equal(T.parseTime('1516239022', 'milliseconds').unit, 'milliseconds');
+  assert.equal(T.parseTime('2026-11-27').assumed, 'UTC');
+  assert.equal(T.parseTime('2026-11-27 14:30').assumed, 'local');
+  assert.equal(T.parseTime('2026-11-27T14:30Z').assumed, null);
+  assert.equal(T.parseTime('2026-11-27T14:30+05:30').assumed, null);
+  assert.equal(T.parseTime('Thu, 27 Nov 2026 14:30:00 GMT').assumed, null);
+  assert.equal(T.parseTime('1516239022').assumed, undefined);
+  // UUID v7: same millisecond stays in order; counter overflow moves the time on
+  const ids = Array.from({ length: 5000 }, () => T.uuid7(1764253800000));
+  assert.deepEqual([...ids].sort(), ids);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(T.uuidInfo(ids.at(-1)).date.getTime() > 1764253800000);
+  assert.ok(ids.every((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]/.test(x)));
+  assert.equal(T.uuidInfo(ids[0]).variant, 'RFC 9562');
+  assert.equal(T.uuidInfo('00000000-0000-4000-c000-000000000000').variant, 'Microsoft GUID');
+  // Hash compare: hex any case, Base64, SRI, sha256sum and BSD lines
+  const h = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', b = T.hexToB64(h);
+  assert.equal(b, 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=');
+  for (const x of [h.toUpperCase(), b, 'sha256-' + b, h + '  file.txt', 'SHA256 (file.txt) = ' + h]) assert.equal(T.hashHex(x), h, x);
+  // CSV: formula-like text is guarded only when asked, numbers never
+  const c = T.jsonToCsv('[{"a":"=1+2","b":-5,"c":"-5","d":"@SUM(A1)","e":"+1 555 0100","f":"ok"}]', ',', true);
+  assert.equal(c.out.split('\n')[1], "'=1+2,-5,-5,'@SUM(A1),'+1 555 0100,ok");
+  assert.equal(c.guarded, 3);
+  assert.equal(T.jsonToCsv('[{"a":"=1+2"}]').out.split('\n')[1], '=1+2');
+  console.log('data checks ok');
+}
+
+// Batch 3: secrets are hidden before Share live
+{
+  const { redactSecrets } = await import('../js/toolcore.js');
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
+  const src = `{"token": "${jwt}", "aws": "AKIAIOSFODNN7EXAMPLE",\n"db": "postgres://app:s3cr3tPass@ep-x.neon.tech/db", "password": "hunter22", "name": "Asha"}\n-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----`;
+  const r = redactSecrets(src);
+  for (const bad of [jwt, 'AKIAIOSFODNN7EXAMPLE', 's3cr3tPass', 'hunter22', 'MIIabc']) assert.ok(!r.text.includes(bad), bad);
+  assert.ok(r.text.includes('postgres://app:[hidden]@ep-x.neon.tech/db') && r.text.includes('"password": "[hidden]"') && r.text.includes('"Asha"'));
+  assert.deepEqual(r.found.sort(), ['AWS key', 'JWT', 'password in a URL', 'password or secret', 'private key']);
+  assert.deepEqual(redactSecrets('const total = price * qty; // risk-assessment-framework-docs').found, []);
+  assert.equal(redactSecrets('&lt;pre&gt;password=abc12345&amp;x').text, '&lt;pre&gt;password=[hidden]&amp;x');
+  console.log('secret scan ok');
+}
+
+// JWT: signatures checked with WebCrypto, warnings, JWE
+{
+  const { jwtVerify, jwtWarnings, jwtDecode: dec } = await import('../js/toolcore.js');
+  const nc = await import('node:crypto');
+  const b = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const pem = (type, der) => `-----BEGIN ${type}-----\n${Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\n')}\n-----END ${type}-----`;
+  const S = crypto.subtle;
+  const sign = async (alg, algo, key, payload = { sub: 'x' }, extra = {}) => {
+    const d = b({ alg, typ: 'JWT', ...extra }) + '.' + b(payload);
+    return d + '.' + Buffer.from(await S.sign(algo, key, new TextEncoder().encode(d))).toString('base64url');
+  };
+  // HS256, text and Base64URL secrets
+  const hk = await S.importKey('raw', new TextEncoder().encode('test-secret'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const hs = await sign('HS256', 'HMAC', hk);
+  assert.equal((await jwtVerify(hs, 'test-secret')).ok, true);
+  assert.equal((await jwtVerify(hs, 'test-secret\n')).ok, true);
+  assert.equal((await jwtVerify(hs, Buffer.from('test-secret').toString('base64url'), 'base64')).ok, true);
+  assert.equal((await jwtVerify(hs, 'wrong')).ok, false);
+  assert.equal((await jwtVerify(hs.replace(/\.[^.]+\./, '.' + b({ sub: 'admin' }) + '.'), 'test-secret')).ok, false);
+  // RS256 / PS384 with SPKI, PKCS#1 and JWK; key confusion; private key refused
+  const rsa = await S.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const rs = await sign('RS256', 'RSASSA-PKCS1-v1_5', rsa.privateKey, { sub: 'x' }, { kid: 'k2' });
+  const spki = pem('PUBLIC KEY', await S.exportKey('spki', rsa.publicKey));
+  assert.equal((await jwtVerify(rs, spki)).ok, true);
+  const pkcs1 = nc.createPublicKey(spki).export({ type: 'pkcs1', format: 'pem' });
+  assert.equal((await jwtVerify(rs, pkcs1)).ok, true);
+  const jwk = await S.exportKey('jwk', rsa.publicKey);
+  assert.equal((await jwtVerify(rs, JSON.stringify({ keys: [{ ...jwk, kid: 'k1', n: 'AQAB' }, { ...jwk, kid: 'k2', alg: 'RS256' }] }))).ok, true);
+  await assert.rejects(jwtVerify(rs, JSON.stringify({ keys: [{ ...jwk, kid: 'k9' }] })), /No key has kid "k2"/);
+  await assert.rejects(jwtVerify(rs, JSON.stringify({ ...jwk, alg: 'RS512' })), /key is for RS512/);
+  await assert.rejects(jwtVerify(hs, spki), /key confusion/);
+  await assert.rejects(jwtVerify(rs, JSON.stringify(await S.exportKey('jwk', rsa.privateKey))), /private key/);
+  await assert.rejects(jwtVerify(rs, pem('PRIVATE KEY', await S.exportKey('pkcs8', rsa.privateKey))), /private key/);
+  await assert.rejects(jwtVerify(rs, 'just-a-secret'), /checked with a public key/);
+  const pss = await S.generateKey({ name: 'RSA-PSS', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-384' }, true, ['sign', 'verify']);
+  const ps = await sign('PS384', { name: 'RSA-PSS', saltLength: 48 }, pss.privateKey);
+  assert.equal((await jwtVerify(ps, pem('PUBLIC KEY', await S.exportKey('spki', pss.publicKey)))).ok, true);
+  // ES512 (P-521) JWK; wrong curve; Ed25519
+  const ec = await S.generateKey({ name: 'ECDSA', namedCurve: 'P-521' }, true, ['sign', 'verify']);
+  const es = await sign('ES512', { name: 'ECDSA', hash: 'SHA-512' }, ec.privateKey);
+  assert.equal((await jwtVerify(es, JSON.stringify(await S.exportKey('jwk', ec.publicKey)))).ok, true);
+  await assert.rejects(jwtVerify(es, JSON.stringify({ kty: 'EC', crv: 'P-256', x: 'AA', y: 'AA' })), /EC key on P-521/);
+  const ed = await S.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const eds = await sign('EdDSA', 'Ed25519', ed.privateKey);
+  assert.equal((await jwtVerify(eds, pem('PUBLIC KEY', await S.exportKey('spki', ed.publicKey)))).ok, true);
+  // ES256 checked against an X.509 certificate (v3)
+  const cert = `-----BEGIN CERTIFICATE-----
+MIICJzCCAc6gAwIBAgIJAMXeh+MBCKCDMAoGCCqGSM49BAMCMBgxFjAUBgNVBAMM
+DWRldnNoaXJlIHRlc3QwHhcNMjYxMjA1MTQxMDIyWhcNMzYxMjAyMTQxMDIyWjAY
+MRYwFAYDVQQDDA1kZXZzaGlyZSB0ZXN0MIIBSzCCAQMGByqGSM49AgEwgfcCAQEw
+LAYHKoZIzj0BAQIhAP////8AAAABAAAAAAAAAAAAAAAA////////////////MFsE
+IP////8AAAABAAAAAAAAAAAAAAAA///////////////8BCBaxjXYqjqT57PrvVV2
+mIa8ZR0GsMxTsPY7zjw+J9JgSwMVAMSdNgiG5wSTamZ44ROdJreBn36QBEEEaxfR
+8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84z
+V2sxXs7LtkBoN79R9QIhAP////8AAAAA//////////+85vqtpxeehPO5ysL8YyVR
+AgEBA0IABOXW6viYwBikj1oYJ3Y4ONRsLYPBRW5D0YD9brCnZ6AFGRZB/gkUaV1Y
++keHJRE6ZO2uBoqjNQIQl6iA7LO9y+CjDTALMAkGA1UdEwQCMAAwCgYIKoZIzj0E
+AwIDRwAwRAIgQHB2VcwygSwrwXmiR0foUG+/cN6Ke3brvvdbvKO5wuECIAi7/AwX
+TwdBbGfOXz6w9DKeyX/4ARcTQLT0TDl890bk
+-----END CERTIFICATE-----`;
+  assert.equal((await jwtVerify('eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjZXJ0LXRlc3QiLCJpYXQiOjE3NjQyMjQwMDB9.eV2f-GZgXJn0cDw7biqQD9HfL56PB-hfSK70gm6BuCPnU2hS8U4OzWSH6ZPicqzFMmbQpeQkF36Y5wS2hC-C8g', cert)).ok, true);
+  assert.equal((await jwtVerify('eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjZXJ0LXRlc3QiLCJpYXQiOjE3NjQyMjQwMDB9.eV2f-GZgXJn0cDw7biqQD9HfL56PB-hfSK70gm6BuCPnU2hS8U4OzWSH6ZPicqzFMmbQpeQkF36Y5wS2hC-C8g'.slice(0, -2) + 'AA', cert)).ok, false);
+  // alg none, JWE, warnings
+  const none = b({ alg: 'none' }) + '.' + b({ sub: 'x' }) + '.';
+  assert.match((await jwtVerify(none, 'x')).msg, /"none"/);
+  const jwe = dec(b({ alg: 'RSA-OAEP', enc: 'A256GCM' }) + '.a.b.c.d');
+  assert.ok(jwe.jwe && jwe.header.enc === 'A256GCM');
+  const now = Date.UTC(2026, 0, 1);
+  const w = (p, hd = { alg: 'HS256' }) => jwtWarnings({ header: hd, payload: p }, now).join(' | ');
+  assert.match(w({ sub: 'x' }), /No expiry/);
+  assert.match(w({ exp: now / 1000 + 3600 * 24 * 30, iat: now / 1000 }), /30 days/);
+  assert.equal(w({ exp: now / 1000 + 3600, iat: now / 1000 }), '');
+  assert.match(w({ exp: now + 1000 }), /milliseconds/);
+  assert.match(w({ exp: '1700000000' }), /exp is text/);
+  assert.match(w({ exp: now / 1000 + 60, nbf: now / 1000 + 30 }), /Not valid yet/);
+  assert.match(w({ exp: 1 }, { alg: 'None', jku: 'https://x.test/k' }), /"none".*key at https:\/\/x\.test/);
+  console.log('jwt verify ok');
+}
+
+// Files and checksums: MD5, CRC32, HMAC, Base64 bytes, sniffing
+{
+  const { md5, crc32, hashBytes, hmacHex, keyBytes, bytesB64, dataUri, b64notes, sniff, hexDump, bytesText, b64bytes } = await import('../js/toolcore.js');
+  const nc = await import('node:crypto');
+  const te = (t) => new TextEncoder().encode(t);
+  assert.equal(md5(te('')), 'd41d8cd98f00b204e9800998ecf8427e');
+  assert.equal(md5(te('abc')), '900150983cd24fb0d6963f7d28e17f72');
+  for (const n of [1, 55, 56, 63, 64, 65, 119, 120, 1000, 100003]) {
+    const b = nc.randomBytes(n);
+    assert.equal(md5(b), nc.createHash('md5').update(b).digest('hex'), 'md5 ' + n);
+    assert.equal(await hashBytes(b, 'SHA-256'), nc.createHash('sha256').update(b).digest('hex'));
+    assert.equal(await hmacHex(b, te('k'), 'SHA-512'), nc.createHmac('sha512', 'k').update(b).digest('hex'));
+  }
+  assert.equal(crc32(te('123456789')), 'cbf43926');
+  assert.equal(crc32(te('')), '00000000');
+  assert.deepEqual([...keyBytes('0aFF', 'hex')], [10, 255]);
+  assert.throws(() => keyBytes('abc', 'hex'), /not hex/);
+  assert.deepEqual([...keyBytes('AP8=', 'base64')], [0, 255]);
+  assert.equal(bytesB64(new Uint8Array([251, 255]), true), '-_8');
+  assert.deepEqual(dataUri('data:image/png;base64,iVBO'), { mime: 'image/png', rest: 'iVBO' });
+  assert.deepEqual(dataUri('data:;charset=utf-8;base64,aGk='), { mime: 'application/octet-stream', rest: 'aGk=' });
+  assert.equal(dataUri('aGk='), null);
+  assert.deepEqual(b64notes('aGVsbG8_\nd29ybA'), ['URL-safe alphabet (- and _)', 'spaces and line breaks skipped', 'missing = padding added']);
+  assert.deepEqual(b64notes('aGk='), []);
+  assert.equal(sniff(b64bytes('iVBORw0KGgo=')).ext, 'png');
+  assert.equal(sniff(te('RIFF0000WEBPVP8 ')).ext, 'webp');
+  assert.equal(sniff(te('hello')).ext, 'bin');
+  assert.equal(hexDump(te('Hi\n')), '00000000  48 69 0a                                         |Hi.|');
+  assert.match(hexDump(new Uint8Array(300)), /… and 44 more bytes$/);
+  assert.equal(bytesText(1536), '1.5 KB');
+  console.log('files and checksums ok');
+}
+
+// Batch 6: JSON repair with a receipt, error positions, paths, filter, stats.
+{
+  const { jsonRepair, jsonParse, jsonView, jsonQuery, jsonStats, errorSnippet, pathJoin } = await import('../js/toolcore.js');
+  const ok = (src, want, fixes) => {
+    const r = jsonRepair(src);
+    assert.ok(r.text, `${src} → ${r.error}`);
+    assert.deepEqual(JSON.parse(r.text), want, src);
+    for (const f of fixes) assert.ok(r.fixes.some((x) => x.includes(f)), `${src}: no "${f}" in ${r.fixes}`);
+    return r;
+  };
+  // Valid JSON comes back unchanged, with nothing to report.
+  const same = '{"a":[1,2.5e3,-0.5,"x\\n\\u00e9"],"b":{"c":null,"d":true},"id":12345678901234567890}';
+  { const r = jsonRepair(same); assert.deepEqual(r.fixes, []); assert.deepEqual(jsonParse(r.text).value, jsonParse(same).value); }
+  ok("// c\n{a: 'x', /* b */ 'b': [1,2,], c: True, d: None, e: NaN,}", { a: 'x', b: [1, 2], c: true, d: null, e: null },
+    ['removed 2 comments', 'quotes around 4 keys', '2 single-', '2 Python', 'NaN', '2 trailing commas']);
+  ok('```json\n{"a":1}\n```', { a: 1 }, ['code fence']);
+  ok('{"a":1}\n{"a":2}', [{ a: 1 }, { a: 2 }], ['wrapped 2 values']);
+  ok('{"a": [1, 2, {"b": "cut', { a: [1, 2, { b: 'cut' }] }, ['string left open', 'closed 3 brackets']);
+  ok('{\\"a\\":\\"x\\"}', { a: 'x' }, ['turned \\" back']);
+  ok('{"a" 1 "b": 2}', { a: 1, b: 2 }, ['missing colon', 'missing comma']);
+  ok('[1 2,, 3]]', [1, 2, 3], ['1 missing comma', 'extra comma', 'stray closing']);
+  ok('{"a":}', { a: null }, ['missing value']);
+  ok('{v: 1.2.3, d: 2026-01-01, z: 007, h: 0x1F, p: +1, f: .5}', { v: '1.2.3', d: '2026-01-01', z: '007', h: 31, p: 1, f: 0.5 }, ['2 bare words', '4 numbers']);
+  ok('{“a”: ‘b’}', { a: 'b' }, ['2 single- or curly']);
+  ok('{"a": "x\ty\nz", "b": "\\q\\x41\\\'"}', { a: 'x\ty\nz', b: "\\qA'" }, ['2 raw line breaks', '3 invalid escapes']);
+  ok('{名前: "x"}', { 名前: 'x' }, ['quotes around 1 key']);
+  assert.equal(jsonRepair('{"id": 12345678901234567890,}').text, '{"id":12345678901234567890}'); // big numbers stay exact
+  assert.match(jsonRepair('{"a": (1)}').error, /unexpected "\(" on line 1/);
+  assert.match(jsonRepair('  ').error, /no JSON/);
+  // Positions for every error, even where Chrome names none.
+  assert.deepEqual(jsonParse('// x\n{}'), { error: "Unexpected token '/'", line: 1, col: 1 });
+  assert.deepEqual([jsonParse('{\n  "a": 1\n  "b": 2\n}').line, jsonParse('{\n  "a": 1\n  "b": 2\n}').col], [3, 3]);
+  assert.deepEqual([jsonParse('[1,2').line, jsonParse('[1,2').col], [1, 5]);
+  assert.equal(errorSnippet('{\n  "a": 1 "b"\n}', 2, 10), '  "a": 1 "b"\n         ^');
+  assert.equal(errorSnippet('x'.repeat(200), 1, 100), '…' + 'x'.repeat(60) + '…\n' + ' '.repeat(31) + '^');
+  // Paths and the filter use the same syntax.
+  assert.equal(pathJoin('', 'order'), '.order');
+  assert.equal(pathJoin('', 0), '.[0]');
+  assert.equal(pathJoin('.a', 'odd key'), '.a["odd key"]');
+  const doc = { order: { items: [{ sku: 'A' }, { sku: 'B' }, { n: 1 }] }, 'odd key': [5, 6] };
+  assert.deepEqual(jsonQuery(doc, '.order.items[*].sku'), { value: ['A', 'B'], count: 2, many: true });
+  assert.deepEqual(jsonQuery(doc, '$.order.items[-1]').value, { n: 1 });
+  assert.deepEqual(jsonQuery(doc, '["odd key"][1]').value, 6);
+  assert.deepEqual(jsonQuery(doc, '.order.*').count, 1);
+  assert.deepEqual(jsonQuery(doc, '.'), { value: doc, count: 1, many: false });
+  assert.match(jsonQuery(doc, '.order.nope').error, /Nothing at/);
+  assert.match(jsonQuery(doc, '.order..x').error, /Can't read the path/);
+  assert.deepEqual(jsonStats(doc), { values: 12, depth: 4 });
+  // jsonView: style, filter, nested-string hint.
+  assert.equal(jsonView('{"a":[1,2]}', { style: 'string' }).out, '"{\\"a\\":[1,2]}"');
+  assert.equal(jsonView('{"a":[1,2]}', { style: 'minify', query: '.a[0]' }).out, '1');
+  assert.equal(jsonView('"{\\"a\\":1}"').nested, true);
+  assert.equal(jsonView('"plain"').nested, false);
+  assert.equal(jsonView('{"a":1}', { query: '.b' }).queryError, 'Nothing at .b.');
+  console.log('json repair ok');
+}
+
+// 4.13: JSON Compare by key, ignore, any order, JSON Patch; CSV list styles and nesting; TS options and Zod.
+{
+  const { jsonDiff, jsonPatch, jsonLines, jsonParse, jsonToCsv, csvToJson, jsonToTs } = await import('../js/toolcore.js');
+  const ops = (d) => d.map((x) => `${x.op} ${x.path}${x.pa ? ' was ' + x.pa : ''}`);
+  const A = { users: [{ id: 1, n: 'a' }, { id: 2, n: 'b' }], meta: { at: 1, req: 'x' } };
+  const B = { users: [{ id: 0, n: 'z' }, { id: 1, n: 'a' }, { id: 2, n: 'B' }], meta: { at: 2, req: 'y' } };
+  assert.deepEqual(ops(jsonDiff(A, B, { byKey: true, ignore: ['at', '.meta.req'] })), ['changed .users[2].n was .users[1].n', 'added .users[0]']);
+  assert.deepEqual(jsonDiff(A, B, { byKey: true }).keys, [['.users', 'id']]);
+  assert.equal(jsonDiff(A, B).length, 7); // by position, one insertion looks like many changes
+  assert.deepEqual(ops(jsonDiff({ l: [{ x: [1, 2] }, { x: [3] }] }, { l: [{ x: [9, 1, 2] }, { x: [3] }] }, { ignore: ['.l[*].x[0]'] })), ['changed .l[0].x[1]', 'added .l[0].x[2]']);
+  assert.deepEqual(ops(jsonDiff([3, 1, 2, 2], [2, 1, 3, 4], { anyOrder: true })), ['removed .[3]', 'added .[3]']);
+  assert.deepEqual(jsonDiff([{ id: 1 }, { id: 1 }], [{ id: 1 }], { byKey: true }).keys, []); // ids must be unique
+  // jsonPatch: applying it to A must give B exactly
+  const apply = (doc, list) => {
+    doc = structuredClone(doc);
+    for (const o of list) {
+      const ks = o.path.split('/').slice(1).map((k) => k.replaceAll('~1', '/').replaceAll('~0', '~'));
+      if (!ks.length) { doc = o.value; continue; }
+      const last = ks.pop(), at = ks.reduce((x, k) => x[k], doc);
+      if (Array.isArray(at)) at.splice(+last, o.op === 'add' ? 0 : 1, ...(o.op === 'remove' ? [] : [o.value]));
+      else if (o.op === 'remove') delete at[last]; else at[last] = o.value;
+    }
+    return doc;
+  };
+  for (const [a, b] of [[A, B], [[1, 2, 3, 4], [1]], [{ 'a/b': [1, { '~': 2 }, 3] }, { 'a/b': [0], c: [] }], [1, { x: 1 }], [{ l: [[1, 2, 3], 4] }, { l: [[1], 4, 5] }]]) {
+    assert.deepEqual(apply(a, jsonPatch(a, b)), b);
+  }
+  assert.deepEqual(jsonPatch([1, 2, 3], [1]).map((o) => o.path), ['/2', '/1']);
+  assert.deepEqual(jsonPatch({ 'a/b': 1 }, { 'a/b': 2, '~': 0 }), [{ op: 'replace', path: '/a~1b', value: 2 }, { op: 'add', path: '/~0', value: 0 }]);
+  // jsonLines prints like JSON.stringify and knows each path's lines
+  const doc = { a: [1, { b: [] }], 'odd key': null, e: {} };
+  const L = jsonLines(doc);
+  assert.equal(L.lines.join('\n'), JSON.stringify(doc, null, 2));
+  assert.deepEqual([L.spans.get('.a[1]'), L.spans.get('.["odd key"]'), L.spans.get('.')], [[3, 5], [7, 7], [0, 9]]);
+  assert.equal(jsonLines(jsonParse('[12345678901234567890]').value).lines[1], '  12345678901234567890');
+
+  // CSV list styles, JSON Lines in, nesting back
+  const J = '[{"id":1,"u":{"tags":["x","y"]},"items":[{"sku":"A"},{"sku":"B"}]},{"id":2,"u":{"tags":[]},"items":[]}]';
+  assert.equal(jsonToCsv(J, ',', false, 'join').out, 'id,u.tags,items\n1,x; y,"[{""sku"":""A""},{""sku"":""B""}]"\n2,,');
+  assert.equal(jsonToCsv(J, ',', false, 'index').out, 'id,u.tags.0,u.tags.1,items.0.sku,items.1.sku\n1,x,y,A,B\n2,,,,');
+  const R = jsonToCsv(J, ',', false, 'rows');
+  assert.equal(R.out, 'id,u.tags,items.sku\n1,x,A\n1,y,B\n2,,');
+  assert.deepEqual([R.rows, R.records], [3, 2]);
+  const nl = jsonToCsv('{"a":1}\n\n{"a":2,"b":"x"}\n');
+  assert.deepEqual([nl.out, nl.jsonl], ['a,b\n1,\n2,x', true]);
+  assert.ok(jsonToCsv('{"a":1}\n{"a":').error);
+  const round = '[{"id":1,"u":{"name":"A","tags":["x"]},"ok":true},{"id":2,"u":{"name":"B","tags":[]},"ok":false}]';
+  assert.deepEqual(JSON.parse(csvToJson(jsonToCsv(round).out, { nested: true }).out), JSON.parse(round)); // round trip
+  assert.deepEqual(JSON.parse(csvToJson('a.0,a.1,b.x,b,c.d\n1,2,3,4,5', { nested: true }).out), [{ a: [1, 2], 'b.x': 3, b: 4, c: { d: 5 } }]);
+  const proto = JSON.parse(csvToJson('__proto__.x,__proto__\n1,2', { nested: true }).out)[0];
+  assert.deepEqual([Object.keys(proto), ({}).x], [['__proto__.x', '__proto__'], undefined]); // nothing reaches Object.prototype
+  assert.deepEqual(JSON.parse(csvToJson('a.b\n1').out), [{ 'a.b': 1 }]); // nesting is opt-in
+
+  // TypeScript options and Zod
+  const S = '{"id":1,"tags":["a"],"o":[{"k":"A"},{"k":"B","g":true}],"m":[1,null]}';
+  assert.equal(jsonToTs(S, 'Root', { decl: 'type', exp: false, readonly: true, undef: true }).out, 'type Root = {\n  readonly id: number;\n  readonly tags: string[];\n  readonly o: OItem[];\n  readonly m: (number | null)[];\n};\n\ntype OItem = {\n  readonly k: string;\n  readonly g?: boolean | undefined;\n};\n');
+  const z = jsonToTs(S, 'Root', { zod: true });
+  assert.equal(z.out, "import { z } from 'zod';\n\nexport const OItemSchema = z.object({\n  k: z.string(),\n  g: z.boolean().optional(),\n});\nexport type OItem = z.infer<typeof OItemSchema>;\n\nexport const RootSchema = z.object({\n  id: z.number(),\n  tags: z.array(z.string()),\n  o: z.array(OItemSchema),\n  m: z.array(z.number().nullable()),\n});\nexport type Root = z.infer<typeof RootSchema>;\n");
+  assert.equal(z.count, 2);
+  assert.equal(jsonToTs('{"a":1}\n{"a":2,"b":"x"}').out, 'export interface Root {\n  a: number;\n  b?: string;\n}\n'); // samples merged
+  assert.equal(jsonToTs('[1,"a"]', 'ids', { zod: true }).out, "import { z } from 'zod';\n\nexport const IdsSchema = z.array(z.union([z.number(), z.string()]));\nexport type Ids = z.infer<typeof IdsSchema>;\n");
+  console.log('json family ok');
+}
+{
+  // Time and schedules: cron formats, zones, daylight saving, IDs that carry a time, log notes
+  const T = await import('../js/toolcore.js');
+  const P = T.cronParse;
+  assert.equal(P('0 */5 * * * *').dialect, 'spring');
+  assert.equal(P('0 0 12 ? * MON-FRI').dialect, 'quartz');
+  assert.equal(P('0 0 12 ? * MON-FRI 2030').dialect, 'quartz');
+  assert.equal(P('cron(0 12 ? * MON-FRI *)').dialect, 'aws');
+  assert.equal(P('0 9 * * 1-5').dialect, 'unix');
+  assert.throws(() => P('0 0 12 * * MON', 'quartz'), /exactly one/);
+  assert.throws(() => P('@daily', 'quartz'));
+  const run = (e, d, from, z = 'UTC') => iso(T.cronNext(P(e, d), from, 1, z))[0];
+  assert.equal(run('0 0 L * ? *', 'aws', Date.UTC(2026, 1, 3)), '2026-02-28T00:00:00.000Z');
+  assert.equal(run('0 0 0 ? * 6L', 'quartz', Date.UTC(2026, 11, 1)), '2026-12-25T00:00:00.000Z'); // last Friday
+  assert.equal(run('0 0 0 ? * 6#3', 'quartz', Date.UTC(2026, 11, 1)), '2026-12-18T00:00:00.000Z'); // third Friday
+  assert.equal(run('0 0 0 15W * ?', 'quartz', Date.UTC(2026, 10, 1)), '2026-11-16T00:00:00.000Z'); // 15th is a Sunday
+  assert.equal(run('0 0 0 LW * ?', 'quartz', Date.UTC(2026, 9, 1)), '2026-10-30T00:00:00.000Z');
+  assert.equal(run('0 9 * * *', 'unix', Date.UTC(2026, 11, 1), 'Asia/Kolkata'), '2026-12-01T03:30:00.000Z');
+  const ny = (e, from) => T.cronNext(P(e), from, 1, 'America/New_York')[0];
+  assert.equal(ny('30 2 * * *', Date.UTC(2026, 2, 8, 5)).dst, 'gap');
+  assert.equal(ny('30 1 * * *', Date.UTC(2026, 10, 1, 4)).dst, 'repeat');
+  const as = (e, to) => T.cronAs(P(e), to).text;
+  assert.equal(as('*/15 9-17 * * MON-FRI', 'quartz'), '0 */15 9-17 ? * MON-FRI');
+  assert.equal(as('*/15 9-17 * * MON-FRI', 'aws'), 'cron(*/15 9-17 ? * MON-FRI *)');
+  assert.equal(as('0 9 * * 1-5', 'quartz'), '0 0 9 ? * 2-6'); // Quartz counts Sunday as 1
+  assert.equal(as('0 0 9 ? * 2-6', 'unix'), '0 9 * * 1-5');
+  assert.ok(T.cronAs(P('0 9 1 * MON'), 'quartz').error); // either-day rule has no Quartz form
+  // Times: a zone for dates without one, IDs, named epochs, formats, log notes
+  const k = T.parseTime('2026-11-27 14:30', 'auto', 'Asia/Kolkata');
+  assert.equal(k.date.toISOString(), '2026-11-27T09:00:00.000Z');
+  assert.equal(k.assumed, 'Asia/Kolkata');
+  assert.equal(T.parseTime('2026-03-08 02:30', 'auto', 'America/New_York').dst, 'gap');
+  assert.equal(T.parseTime('507f1f77bcf86cd799439011').unit, 'ObjectId');
+  assert.equal(T.parseTime('507f1f77bcf86cd799439011').date.toISOString(), '2012-10-17T21:13:27.000Z');
+  assert.equal(T.parseTime('01ARYZ6S41TSV4RRFFQ69G5FAV').date.getTime(), 1469918176385);
+  assert.equal(T.parseTime('621355968000000000', 'ticks').date.getTime(), 0);
+  assert.equal(T.parseTime('116444736000000000', 'filetime').date.getTime(), 0);
+  assert.equal(T.parseTime('25569.5', 'excel', 'UTC').date.toISOString(), '1970-01-01T12:00:00.000Z');
+  const f = T.timeFormats(Date.UTC(2026, 11, 31, 20), 'Asia/Kolkata'); // 2027-01-01 01:30 IST
+  assert.equal(f.iso, '2027-01-01T01:30:00+05:30');
+  assert.equal(f.isoWeek, '2026-W53-5');
+  assert.equal(T.timeFormats(0, 'UTC').ticks, '621355968000000000');
+  const log = 'v1.2.3 at 1764253800 id=42 ok 2026-11-27T14:30:00Z end 9999999999';
+  assert.equal(T.timeFinds(log).length, 2);
+  assert.equal(T.timeFinds('{"at":1795770764,"port":8080,"t":"12:30:00"}').length, 1); // JSON values count
+  assert.equal(T.timeAnnotate(log, 'Asia/Kolkata'), 'v1.2.3 at 1764253800 [2025-11-27 20:00:00 IST] id=42 ok 2026-11-27T14:30:00Z [2026-11-27 20:00:00 IST] end 9999999999');
+  assert.equal(T.detectPaste('1795770000000000').slug, 'timestamp');
+  assert.equal(T.detectPaste('507f1f77bcf86cd799439011').what, 'a MongoDB ObjectId');
+  assert.equal(T.detectPaste('00000000000000000000aaaa'), null); // 1970: just hex
+  assert.equal(T.detectPaste('0 0 12 ? * MON-FRI').slug, 'cron');
+  assert.equal(T.detectPaste('cron(0 12 ? * MON-FRI *)').slug, 'cron');
+  assert.equal(T.detectPaste('0 0 18 ? * 6L').slug, 'cron');
+  console.log('time and schedules ok');
+}
+{
+  // Bits and IDs: fixed widths, IEEE 754, UUID v5/v6, ULID
+  const T = await import('../js/toolcore.js');
+  let r = T.intBits(-1n, 8); assert.equal(r.bits, '11111111'); assert.equal(r.unsigned, 255n); assert.ok(r.fitsSigned && !r.fitsUnsigned);
+  r = T.intBits(200n, 8); assert.equal(r.signed, -56n); assert.ok(!r.fitsSigned && r.fitsUnsigned);
+  assert.ok(!T.intBits(300n, 8).fitsUnsigned);
+  const f = (x, w) => T.floatFromBits(T.floatBits(x, w), w);
+  assert.equal(f(0.1, 32).exact, '0.100000001490116119384765625');
+  assert.equal(f(0.1, 64).exact, '0.1000000000000000055511151231257827021181583404541015625');
+  assert.ok(f(-0, 32).kind === 'zero' && f(-0, 32).sign);
+  assert.equal(f(NaN, 16).kind, 'NaN'); assert.equal(f(Infinity, 16).kind, 'infinity');
+  const h16 = (x) => T.floatBits(x, 16).toString(16).padStart(4, '0');
+  assert.deepEqual([1, -2, 65504, 65520, 65519, 2 ** -24, 2 ** -25, 1.5 * 2 ** -25, 2 ** -14, 0.1, 1 + 2 ** -11, 1 + 3 * 2 ** -11].map(h16),
+    ['3c00', 'c000', '7bff', '7c00', '7bff', '0001', '0000', '0001', '0400', '2e66', '3c00', '3c02']); // ties go to even
+  assert.equal(f(0.1, 16).exact, '0.0999755859375');
+  assert.equal(T.floatFromBits(1n, 16).kind, 'subnormal');
+  if (Math.f16round) for (const x of [1 / 3, 1e-5, 6e-8, 3e-8, 65519.99, 1234.5678, -0.0001]) assert.equal(f(x, 16).value, Math.f16round(x));
+  assert.equal(await T.uuid5('python.org', T.UUID_NS.DNS), '886313e1-3b8a-5372-9b90-0c9aee199e5d');
+  const u = '0190a8c4-1f2e-7a3b-8c4d-5e6f708192a3';
+  assert.equal(T.ulidToUuid(T.uuidToUlid(u)), u);
+  assert.equal(T.ulidToUuid('01ARZ3NDEKTSV4RRFFQ69G5FAV'), '01563e3a-b5d3-d676-4c61-efb99302bd5b');
+  assert.equal(T.ulidToUuid('8ZZZZZZZZZZZZZZZZZZZZZZZZZ'), null); // over 128 bits
+  assert.match(T.ulid(), /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+  const v6 = T.uuidInfo('1ec9414c-232a-6b00-b3c8-9e6bdeced846'), v1 = T.uuidInfo('c232ab00-9414-11ec-b3c8-9e6bdeced846'); // RFC 9562 test vectors
+  assert.equal(v6.date.toISOString(), '2022-02-22T19:22:22.000Z'); assert.equal(v1.date.toISOString(), v6.date.toISOString());
+  assert.equal(v1.node, '9e:6b:de:ce:d8:46'); assert.equal(v1.clockSeq, 0x33c8); assert.equal(v1.mac, true);
+  console.log('bits and ids ok');
+}
+

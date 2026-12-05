@@ -1,11 +1,10 @@
 // Diff checker. Everything runs in the browser: nothing is uploaded and the
 // server only serves this page. "Discuss live" opens a normal session.
-import { $, toast, copy } from './common.js';
+import { $, toast, copy, startLive } from './common.js';
 import { codeHtml, highlight, LANGS, langOf } from './code.js';
 import { myers, patch, words, CONTEXT } from './diffcore.js';
 
 const MAX_CHARS = 2_000_000; // per side
-const SEED_MAX = 190_000; // what fits in one session update
 const LINK_MAX = 60_000; // share links longer than this break in some apps
 
 // rowsOf pairs removed and added lines of each change so the split view can
@@ -49,6 +48,11 @@ function lineEl(parts, text) {
 
 // ---- page ----
 const A = $('left'), B = $('right'), out = $('result');
+// Notices about line endings and very large changes sit just above the result.
+// A textarea turns CRLF into LF, so each side's line endings are noted when a file or paste arrives.
+const info = document.createElement('p'); info.className = 'd-info'; info.setAttribute('role', 'status'); info.hidden = true; out.before(info);
+const eol = (s) => (s.includes('\r\n') ? 'Windows (CRLF)' : s.includes('\r') ? 'old Mac (CR)' : s.includes('\n') ? 'Unix (LF)' : '');
+const ends = ['', ''];
 const opt = { view: '', ws: false, nocase: false, prec: 'smart', lang: 'auto', ignore: '', wrap: true, fold: true };
 const names = ['', '']; // opened file names, for Auto syntax
 let state = null; // last result, for copy / discuss / navigation
@@ -149,9 +153,17 @@ function render() {
   for (const v of document.querySelectorAll('[data-view]')) v.setAttribute('aria-pressed', v.dataset.view === opt.view);
   if (A.value.length > MAX_CHARS || B.value.length > MAX_CHARS) {
     out.replaceChildren(note('Each side can be at most 2 MB.'));
+    info.hidden = true;
     return setStats(null);
   }
   state = compute();
+  if (!A.value) ends[0] = '';
+  if (!B.value) ends[1] = '';
+  const msgs = [];
+  if (ends[0] && ends[1] && ends[0] !== ends[1]) msgs.push(`Line endings differ: the left side uses ${ends[0]}, the right side ${ends[1]}. They are ignored here, but git and many other tools count every line as changed.`);
+  if (state.ops.rough) msgs.push('This change is very large, so part of it is shown as one block removed and one block added, not matched line by line.');
+  info.textContent = msgs.join(' ');
+  info.hidden = !msgs.length;
   open.clear();
   current = -1;
   draw();
@@ -296,7 +308,9 @@ async function load(file, target) {
   if (!file) return;
   if (file.size > MAX_CHARS) return toast('That file is over 2 MB.');
   try {
-    target.value = await file.text();
+    const text = await file.text();
+    target.value = text;
+    ends[target === A ? 0 : 1] = eol(text);
   } catch { return toast('Could not read that file.'); }
   target.closest('.diff-side').querySelector('.d-file').textContent = file.name;
   names[target === A ? 0 : 1] = file.name;
@@ -306,6 +320,7 @@ async function load(file, target) {
 for (const [ta, pick] of [[A, 'open-left'], [B, 'open-right']]) {
   ta.addEventListener('input', later);
   ta.addEventListener('input', numberLines);
+  ta.addEventListener('paste', (e) => { const t = e.clipboardData?.getData('text/plain') || ''; if (/[\r\n]/.test(t)) ends[ta === A ? 0 : 1] = eol(t); });
   const input = $(pick + '-file');
   $(pick).addEventListener('click', () => input.click());
   input.addEventListener('change', () => { load(input.files[0], ta); input.value = ''; });
@@ -346,23 +361,9 @@ $('pdf').addEventListener('click', () => window.print());
 $('prev').addEventListener('click', () => go(-1));
 $('next').addEventListener('click', () => go(1));
 $('copy-patch').addEventListener('click', () => copy(patch(state.ops, state.la, state.lb)));
-async function startSession(html, btn) {
-  if (html.length > SEED_MAX) return toast('This is too large for a live session (about 190 KB at most).');
-  btn.disabled = true;
-  try {
-    const res = await fetch('/api/rooms', { method: 'POST' });
-    if (!res.ok) throw new Error((await res.text()) || 'Could not start a session.');
-    const room = await res.json();
-    sessionStorage.setItem('devshire-seed', JSON.stringify({ room: room.roomId, html }));
-    location.href = room.hostUrl;
-  } catch (err) {
-    toast(err.message || 'Could not start a session.');
-    btn.disabled = false;
-  }
-}
 $('discuss').addEventListener('click', (e) => {
   const text = state.hunks ? patch(state.ops, state.la, state.lb) : B.value || A.value;
-  startSession(codeHtml(state.hunks ? 'diff' : 'plain', text), e.currentTarget);
+  startLive(codeHtml(state.hunks ? 'diff' : 'plain', text), e.currentTarget);
 });
 document.addEventListener('keydown', (e) => {
   if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); go(e.key === 'ArrowDown' ? 1 : -1); }

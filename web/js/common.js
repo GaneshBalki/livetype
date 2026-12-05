@@ -166,6 +166,30 @@ export function makeEditor(el, conn, onTooLarge) {
   return api;
 }
 
+// Starts a live session that opens with this HTML (from the tool pages and /diff).
+// Asks first: the text goes through our server to everyone who has the viewer link.
+// Likely secrets (keys, tokens, passwords) are found on this device and replaced with [hidden] first.
+const SEED_MAX = 190_000; // what fits in one session update
+export async function startLive(html, btn) {
+  if (html.length > SEED_MAX) return toast('This is too large for a live session (about 190 KB at most).');
+  const { redactSecrets } = await import('./toolcore.js');
+  const { text, found } = redactSecrets(html);
+  html = text;
+  const hidden = found.length ? `\n\nFound and hidden: ${found.join(', ')}. They are replaced with [hidden] in the session; your own copy is not changed. Check for anything else that is private.` : '';
+  if (!confirm(`Start a live session with this text?\n\nIt goes through the DevShire server to everyone who has the viewer link.${hidden || ' Take out any passwords, keys or tokens first.'}`)) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/rooms', { method: 'POST' });
+    if (!res.ok) throw new Error((await res.text()) || 'Could not start a session.');
+    const room = await res.json();
+    sessionStorage.setItem('devshire-seed', JSON.stringify({ room: room.roomId, html }));
+    location.href = room.hostUrl;
+  } catch (err) {
+    toast(err.message || 'Could not start a session.');
+    btn.disabled = false;
+  }
+}
+
 let toastTimer;
 export function toast(message) {
   const el = $('toast');

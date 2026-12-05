@@ -12,9 +12,83 @@ All notable changes to LiveType are recorded here. The format follows
 - Time Zone Converter: Add to calendar, for Google Calendar, Outlook, or an .ics file for any calendar app. The event holds every city's time and the share link.
 - Time Zone Converter: a warning when a city changes its clocks in the weeks after your date, with how the gap to the other cities changes.
 - Time Zone Converter: short names that mean more than one zone (IST, CST, BST, AST, EST, MST, GST) list every meaning, e.g. IST for India, Ireland or Israel, and the tool tells you which one it picked. About 35 more short names are understood, such as ET, PT, CET, AEDT and NZST.
+- Meeting Planner: weekends follow each country, so Friday is off in Riyadh, Doha and Cairo, and Sunday is a work day there. Weekend hours are shaded.
+- Meeting Planner: set working hours for each city (Working hours button). They are kept in the Copy link.
+- Meeting Planner: when no hour suits everyone, it marks the closest hour and says how many cities are at work then.
+- Word Counter: unique words and UTF-8 bytes, so ten counts in all.
+- JSON to CSV: Safe for Excel, on by default. Text that starts with =, +, - or @ gets an apostrophe in front, so a spreadsheet shows it instead of running it as a formula. The status line says how many cells it changed.
+- Timestamp Converter: pick the unit (seconds, milliseconds, microseconds, nanoseconds) when the guess from the length is wrong.
+- Hash Generator: Base64 output, and Compare with accepts hex in any case, Base64, an SRI value (sha256-…) or a whole sha256sum line.
+- UUID Generator: Inspect a UUID shows the variant, and warns when an ID isn't a standard UUID, so its version means nothing.
+- Diff Checker: a note when the two sides use different line endings (Windows CRLF and Unix LF), and when a very large change can't be matched line by line.
+- Privacy: tool pages without Share live are now locked by the browser so they can't make any network request, even by mistake. The status line says "network calls blocked", and you can check it in your browser's developer tools.
+- Privacy: Share live and Discuss live look for keys, tokens and passwords (private keys, AWS, GitHub, Slack, Stripe and Google keys, JWTs, passwords in links) and replace them with [hidden] before anything is sent. Your own copy is not changed.
+- Markdown Preview: says when images from other sites are not loaded, so nobody can track that the page was opened.
+- The privacy page explains what the tools keep and how to check that nothing is sent.
+- JWT Decoder: check the signature on your device. Paste the shared secret (HS256/384/512, as text or Base64URL) or the public key (RS, PS, ES, EdDSA) as PEM, a certificate, a JWK or a whole key set (JWKS); the key is picked by its kid. Keys are never saved or fetched, and private keys are refused.
+- JWT Decoder: warnings for alg none, key confusion (an HS token checked with a public key), a missing or very long expiry, times in milliseconds, a token not valid yet, and a header that names its own key. Encrypted tokens (JWE) are recognised and explained.
+- JWT Decoder: every claim is listed with what it means, including OpenID Connect and Microsoft claims like azp, scope, amr, tid and oid.
+- Hash Generator: hash files up to 1 GB (open or drop), read on your device and never uploaded. Paste the checksum from a download page into Compare with to check the file.
+- Hash Generator: HMAC-SHA-1/256/384/512 with a key as text, hex or Base64 (never saved), an SRI row ready for integrity="…", and MD5 and CRC32 marked "checksums only".
+- Base64 Encoder: open or drop a file or image to get its Base64 or a data URI, with an image preview.
+- Base64 Encoder: decoding something that isn't text gives the file back: it names the type (PNG, JPEG, PDF, ZIP and more), shows the first bytes as hex, previews images and offers Download. It also says what it fixed (URL-safe letters, missing padding, line breaks).
+- JSON Formatter: Repair fixes comments, trailing and missing commas, single quotes, bare keys, Python True/None, code fences, JSON Lines and cut-off text, and lists every fix it made. Undo repair brings back the original.
+- JSON Formatter: errors show the line with a ^ under the problem, and Go to error puts the cursor there. Chrome errors that name no position now get one too.
+- JSON Formatter: Tree view with arrow-key support. Pick any value to copy its path (.order.items[0].sku) or its value, or filter the output by a path; [*] picks every item.
+- JSON Formatter: open or drop a file up to 50 MB. Files over 1 MB are formatted off the page so typing stays smooth, and the status line counts values. String output gives the JSON as one escaped string, and JSON saved inside a string can be unescaped in one click.
+- JSON Compare: side-by-side view with the changed lines marked, plus a List view where clicking a path jumps to that line.
+- JSON Compare: list items that share an id (id, _id, uuid, key, slug, sku, code or name) are matched by it, so inserting one item shows as one added item instead of every later item changing. Ignore list order is an option.
+- JSON Compare: Ignore noisy fields by name (updatedAt) or by path (.meta.requestId, .users[*].lastSeen), Copy as JSON Patch (RFC 6902), and open a file on either side.
+- JSON to CSV: choose how lists are written: kept as JSON in one cell, joined with ;, a column each (tags.0, tags.1) or a row each. Reads JSON Lines, opens files up to 50 MB, and shows the result as a table.
+- CSV to JSON: Nest dotted columns turns user.name back into {"user":{"name":…}} and tags.0, tags.1 back into a list. Cells holding JSON become JSON when Detect types is on.
+- JSON to TypeScript: Zod schema output, interface or type, export, readonly and | undefined options, several samples as JSON Lines merged into one type, and open a file.
+- Timestamp Converter: a Time zone for dates written without one, and Same moment in for any list of cities.
+- Timestamp Converter: ISO 8601 with offset, RFC 2822, HTTP date, ISO week, day of year, Excel serial, .NET ticks and Windows FILETIME, both ways.
+- Timestamp Converter: reads the time inside a MongoDB ObjectId, a ULID or a UUID v1/v7, and warns when a clock time is skipped or repeated by daylight saving.
+- Timestamp Converter: Annotate a log adds the readable time after every Unix time and ISO time in a pasted log, JSON or CSV.
+- Cron Explainer: reads Quartz, Spring and AWS EventBridge schedules as well as Unix cron, detects which one, and explains L, W, # and ?.
+- Cron Explainer: Runs in any time zone, with runs on a daylight-saving change flagged and what each scheduler does then.
+- Cron Explainer: the same schedule in the other formats, with weekday numbers fixed (1-5 in Unix cron is 2-6 in Quartz), and a warning for GitHub Actions schedules under 5 minutes.
+- Smart paste: 16- and 19-digit times, ObjectIds, ULIDs and Quartz/AWS schedules open the right tool.
+- UUID Generator: v5 UUIDs from a name and namespace (DNS, URL, OID, X.500 or your own), and ULIDs.
+- UUID Generator: wrap in braces, quotes or as a URN, list one per line, comma separated or as a JSON array, and download the list.
+- UUID Generator: the inspector reads ULIDs too and converts between ULID and UUID; for v1 and v6 it shows the clock sequence and node, and warns when the node is a real network card (MAC) address.
+- UUID Generator: a colored strip shows which part of an ID is time, version, variant, node or random.
+- Number Base: pick a width from 8 to 128 bits to see signed (two's complement) and unsigned values, hex, and the bytes in big- and little-endian order.
+- Number Base: a bit grid where every bit can be clicked to flip it; values that do not fit the width are flagged.
+- Number Base: Floating point mode for 16, 32 and 64-bit IEEE 754 floats, with sign, exponent and fraction bits, the exact stored value and the rounding error; bit patterns such as 0x3fb999999999999a read back.
+- cURL to Code: 8 more languages: Node.js axios, Python httpx, PHP curl, Java HttpClient, C# HttpClient, Rust reqwest, PowerShell and a clean multi-line curl, next to fetch, Python requests and Go. The language is now a drop-down.
+- cURL to Code: reads a fetch(…) call or a PowerShell Invoke-WebRequest too (Chrome's Copy as fetch and Copy as PowerShell), and pasting one on the home page opens the tool. A fetch call is read as data, never run.
+- cURL to Code: -L (follow redirects), -m (max time), --connect-timeout and --compressed now carry into the code, using each library's own setting; when a library has none, a comment says so.
+- cURL to Code: Hide secrets replaces Authorization values, cookies, the -u password, API keys, tokens and secret-named fields with [hidden] and lists what was hidden. Without it, a note warns when the request carries credentials.
+- Code view and live sessions: PHP and PowerShell highlighting.
+- SQL Formatter: pick a dialect (PostgreSQL, MySQL / MariaDB, SQLite, SQL Server, BigQuery, Snowflake) so [names], GO, # comments, backslash strings, $$ bodies and Snowflake paths are read the way your database reads them. QUALIFY and CROSS / OUTER APPLY are laid out too.
+- SQL Formatter: CASE puts each WHEN and ELSE on its own line with END under CASE; CREATE TABLE puts one column or constraint per line.
+- SQL Formatter: error hints under the result for an unclosed string, quoted name, bracket or comment, a stray ) or a CASE without END, with line and column.
+- SQL Formatter: Strip comments (optimizer hints like /*+ … */ are kept), and stored procedures with BEGIN … END and MySQL DELIMITER blocks are passed through as typed.
+- Color Converter: reads and writes every CSS color format: HEX, RGB, HSL, HWB, OKLCH, OKLab, LAB, LCH and color(display-p3 …) (srgb, srgb-linear, rec2020 and xyz are read too). Every printed value reads back to the same color.
+- Color Converter: a gamut note says whether the color fits in sRGB, Display P3 or Rec. 2020. A color outside sRGB gets the nearest sRGB HEX, RGB, HSL and HWB, found the CSS Color 4 way (lower chroma, not cut channels), and the swatch shows the exact color on wide-gamut screens.
+- Color Converter: check contrast against any second color, with Swap, graded for body text, large text and icons; see-through colors are blended first.
+- Color Converter: an 11-step shade scale (50 to 950) on OKLCH lightness, with your color at its own step; click a shade to copy it, or copy the scale as CSS variables in HEX or OKLCH. Pick from screen in Chrome and Edge.
+- Password Generator: Passphrase mode with words from the EFF large word list (3 to 12 words, choice of separator, capitals and a number), and a PIN mode (4 to 12 digits).
+- Password Generator: type the exact symbols a site allows, and characters to leave out; lengths now go up to 128. The strength line explains what its bits mean.
+- URL Encoder: four encoding styles: one value, whole URL, form (+ for spaces) and strict RFC 3986 (also escapes ! ' ( ) *).
+- URL Encoder: query parameters are an editable table; change, add or remove one and copy the rebuilt URL.
+- URL Encoder: spots double encoding (%2520) and offers Decode again; shows international hosts as read and as punycode, and warns about look-alike letters.
+- Regex Tester: a plain-words explanation of the pattern, nested the way its groups nest.
+- Regex Tester: test lines that should and should not match, re-checked on every edit; flags v and y added.
+- Regex Tester: the pattern as Python, Go, Java and .NET code, with what differs in each; paste /pattern/flags or a quoted string from code; Copy link keeps everything after the # so our server never sees it.
 
 ### Changed
 
+- Privacy: the JWT Decoder no longer has a Share live button, so a token's contents can't be sent to a session by accident.
+- Privacy: the JWT Decoder, Hash Generator and Base64 Encoder no longer keep what you paste when you reload the page. Only their settings are kept.
+- Case Converter: Title Case, Sentence case, lower and UPPER case now work on whole sentences. They keep punctuation, apostrophes, acronyms like NASA and names like iPhone, and Title Case keeps small words (of, and, the) lower case. Code names on their own line still convert as before.
+- Word Counter: emoji count as one character, Chinese and Japanese text is split into real words, hyphenated words count once, and abbreviations like Dr. or e.g. no longer end a sentence.
+- Regex Tester: a pattern that takes too long can no longer freeze the page. It runs in the background and stops after one second with a note on why.
+- Timestamp Converter: says which time zone a date without one was read in (yours unless you pick another).
+- UUID Generator: v7 UUIDs made in the same millisecond now always come out in order (RFC 9562 counter).
+- Privacy: Share live (JSON, SQL, Markdown) and Discuss live (Diff) now ask before sending your text to a live session, and remind you to take out passwords, keys and tokens. The privacy answers in the tool guides now say this too.
 - Every page gets the new modern look. The tools index opens with a big headline, a search field that opens the quick switcher (also on Ctrl K / ⌘K), large group headings with a count, joined tool cards and a closing "Pair on it live" band.
 - Tool pages: each tool now sits in a dark workspace window with a green top edge, its buttons in a title bar and a status line ("Runs in your browser · nothing is uploaded"). Bigger titles, a gradient tool icon and a bolder guide with numbered steps and a joined questions panel.
 - On the home page, two light rays travel along the lines of the background grid to find each other, taking a new route every time. When they meet they flash, change colour and start again. They stop if your device asks for reduced motion.
@@ -24,8 +98,11 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Fixed
 
+- SQL Formatter: a comment before a comma no longer leaves the comma alone on the next line, and "select - -1" is no longer turned into a "--" comment.
+- cURL to Code: a command with both -u and an Authorization header now sends only the header, as curl does, instead of two Authorization headers.
 - On phones, some pages were a few pixels wider than the screen and could slide sideways.
 - Time Zone Converter: BST now means British Summer Time (it was read as Bangladesh), and EST, MST and AST follow daylight saving.
+- Replay no longer jumps while it plays: the box opens at the size of the finished text, and the code no longer shifts right when the line numbers reach 10.
 - On phones, tool button bars no longer stick to the top of the screen, where they covered the field you were typing in. On Time Zone and Regex, the second bar no longer slides over the first.
 
 ## [4.12.0] - 2026-12-02

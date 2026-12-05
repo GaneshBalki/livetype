@@ -46,7 +46,7 @@
           <ul>{{range .Help}}<li><b>{{.B}}</b> {{.T}}</li>{{end}}</ul>
         </div></details></div>
     <p class="muted tl-blurb">{{.Blurb}} Runs in your browser; nothing is uploaded.</p>
-    <div id="tool" data-tool="{{.Slug}}"><noscript>This tool needs JavaScript.</noscript></div>
+    <div id="tool" data-tool="{{.Slug}}"{{if .Locked}} data-locked{{end}}><noscript>This tool needs JavaScript.</noscript></div>
     {{template "guide" .}}{{end}}
   </main>
 </div>
