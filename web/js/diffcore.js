@@ -39,6 +39,7 @@ function middle(a, b, a0, a1, b0, b1, maxD, ops) {
       if (x >= N && y >= M) return backtrack(trace, N, M, a0, b0, ops);
     }
   }
+  ops.rough = true; // past maxD: the caller may say the match is not line by line
   bail();
 }
 

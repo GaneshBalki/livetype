@@ -165,10 +165,12 @@ check('replay dialog opens and plays', await until(() => H(`document.querySelect
 const seekTo = (v, ev = H) => ev(`(() => { const s = document.querySelector('.replay-seek'); s.value = ${v}; s.dispatchEvent(new Event('input')); return document.querySelector('.replay-text').innerHTML; })()`);
 await H(`document.querySelector('.replay-play').click()`); // pause
 const endHtml = await seekTo(`s.max`);
+const boxH = () => H(`document.querySelector('dialog.replay').offsetHeight`), endH = await boxH();
 const liveHtml = await H(`document.getElementById('editor').innerHTML`);
 check('replay end matches the live document', endHtml === liveHtml, `${endHtml} != ${liveHtml}`);
 check('replay shows who was writing', /Tester writing/.test(await H(`document.querySelector('.replay-writer').textContent`)), await H(`document.querySelector('.replay-writer').textContent`));
 const startHtml = await seekTo(0);
+check('replay box keeps its size while it plays', (await boxH()) === endH, `${await boxH()} != ${endH}`);
 check('replay start is earlier text', startHtml !== endHtml && startHtml.length < endHtml.length, startHtml);
 check('replay time label', /^0:00 \/ \d+:\d\d$/.test(await H(`document.querySelector('.replay-time').textContent`)), await H(`document.querySelector('.replay-time').textContent`));
 await H(`document.querySelector('.replay-speed').value = '4'; document.querySelector('.replay-play').click()`);

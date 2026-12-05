@@ -69,8 +69,8 @@ let dialog;
 // showReplay opens the player for a 'history' message.
 export function showReplay(h) {
   dialog ??= makeDialog();
+  dialog.el.showModal(); // open first: load measures the box
   dialog.load(build(h));
-  dialog.el.showModal();
 }
 
 function makeDialog() {
@@ -106,12 +106,15 @@ function makeDialog() {
   let shown = -1;
   let playing = false;
   let last = 0;
+  let gutter = '';
 
   function draw() {
     const i = tl.indexAt(pos);
     if (i !== shown) {
       shown = i;
       render(text, tl.textAt(i));
+      const g = text.querySelector('.code-gutter');
+      if (g) g.style.minWidth = gutter;
       text.scrollTop = text.scrollHeight;
       q('.replay-writer').textContent = `${tl.writerAt(i)} writing`;
     }
@@ -150,6 +153,11 @@ function makeDialog() {
       pos = 0;
       shown = -1;
       seek.max = tl.total;
+      // Size the box and the line numbers for the finished text, so nothing grows or shifts while it plays.
+      text.style.height = '';
+      render(text, tl.textAt(tl.count));
+      text.style.height = `${text.offsetHeight}px`;
+      gutter = `${text.querySelector('.code-gutter')?.offsetWidth ?? 0}px`;
       seek.disabled = play.disabled = q('.replay-restart').disabled = q('.replay-speed').disabled = tl.count === 0;
       draw();
       if (tl.count === 0) text.textContent = 'Nothing to replay yet. Start typing first.';

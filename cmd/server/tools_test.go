@@ -46,3 +46,15 @@ func TestToolPagesGuideAndLD(t *testing.T) {
 		}
 	}
 }
+
+// Tool pages without Share live block every network request; live tools and other pages do not.
+func TestToolCSPLock(t *testing.T) {
+	mux := routes(nil, nil, nil)
+	for path, locked := range map[string]bool{"/tools/jwt": true, "/tools/hash": true, "/tools": true, "/tools/json": false, "/tools/markdown": false, "/diff": false, "/": false} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if got := strings.Contains(rec.Header().Get("Content-Security-Policy"), "connect-src 'none'"); got != locked {
+			t.Errorf("%s: locked=%v, want %v (CSP %q)", path, got, locked, rec.Header().Get("Content-Security-Policy"))
+		}
+	}
+}
