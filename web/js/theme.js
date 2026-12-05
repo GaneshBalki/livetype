@@ -99,6 +99,8 @@
     btn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM21 21l-4.3-4.3"/></svg>';
     btn.append(el('kbd', '', mac ? '⌘K' : 'Ctrl K'));
     btn.addEventListener('click', open);
+    // Big search fields on a page (the /tools header) open the same box.
+    document.querySelectorAll('[data-qs]').forEach((b) => { b.querySelector('kbd').textContent = mac ? '⌘K' : 'Ctrl K'; b.addEventListener('click', open); });
     toggle.before(btn);
   }
 

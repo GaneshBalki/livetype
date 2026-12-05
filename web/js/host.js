@@ -43,6 +43,15 @@ function start() {
 
   bindDownloads(() => $('editor').innerHTML, editor);
 
+  // While the page is empty, a short welcome points at the viewer link.
+  const showHint = () => {
+    const text = editor.lang ? parseCode(editor.text)?.code : $('editor').innerText;
+    $('empty-hint').hidden = !editor.writable || !!text?.trim();
+  };
+  $('editor').addEventListener('input', showHint);
+  $('hint-link').textContent = viewerUrl.replace(/^https?:\/\//, '');
+  $('hint-copy').addEventListener('click', () => copy(viewerUrl));
+
   $('take-back').addEventListener('click', () => conn.send({ type: 'revoke' }));
   $('end-session').addEventListener('click', () => {
     if (confirm('End this session for everyone? The text, questions and replay are deleted, and both links stop working.')) conn.send({ type: 'end' });
@@ -57,6 +66,10 @@ function start() {
       case 'welcome':
         editor.welcome(m.text, !m.writer);
         seed(m.text, editor);
+        // A brand-new session opens as code with line numbers, like the home page preview.
+        // ponytail: a host who switches to Text and leaves it empty gets code again on reload.
+        if (editor.writable && !editor.text) editor.setMode('javascript');
+        showHint();
         showWriter(m.writer);
         showPresence(m);
         toolbar.setEnabled(editor.writable);
@@ -66,6 +79,7 @@ function start() {
         editor.setWritable(!m.writer);
         toolbar.setEnabled(editor.writable);
         showWriter(m.writer);
+        showHint();
         break;
       case 'requests':
         renderRequests(m.list);

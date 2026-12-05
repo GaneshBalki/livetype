@@ -1,7 +1,7 @@
-const start = document.getElementById('start');
 const error = document.getElementById('error');
 
-start.addEventListener('click', async () => {
+// Both "Start a live session" buttons (hero and the closing band) start the same way.
+document.querySelectorAll('[data-start]').forEach((start) => start.addEventListener('click', async () => {
   start.disabled = true;
   error.hidden = true;
   try {
@@ -13,7 +13,7 @@ start.addEventListener('click', async () => {
     error.hidden = false;
     start.disabled = false;
   }
-});
+}));
 
 // Paste anywhere on the home page (outside a text field) to get offered the matching tool.
 // toolcore.js is loaded only on the first paste, so the home page stays light.
@@ -45,53 +45,81 @@ addEventListener('paste', async (e) => {
   go.focus();
 });
 
-// Hero workbench: tabs play one short demo each. The active tab's progress bar is a CSS animation;
-// when it ends we move on, so hover/focus (which pause it) also pause the tour, and reduced motion
-// (no animation) means no autoplay. Clicking a tab stops the tour.
-const bench = document.querySelector('.bench');
-if (bench) {
-  const tabs = [...bench.querySelectorAll('.bench-tabs [role="tab"]')];
-  function pick(tab, focus) {
-    for (const t of tabs) {
-      const on = t === tab;
-      t.setAttribute('aria-selected', on);
-      t.tabIndex = on ? 0 : -1;
-      document.getElementById(t.getAttribute('aria-controls')).classList.toggle('on', on);
+// Hero stage: an example session acts itself out once, then offers Replay. The HTML already holds
+// the end state (no JS, reduced motion); the script empties it and plays it back.
+const stage = document.querySelector('.stage');
+if (stage) {
+  const $ = (id) => document.getElementById(id);
+  const [code, feed, paste, who, clock, replay, pen, fix, doc] = ['stage-code', 'stage-feed', 'stage-paste', 'stage-who', 'stage-clock', 'stage-replay', 'stage-pen', 'stage-fix', 'stage-doc'].map($);
+  const lines = [...code.children].map((li) => li.cloneNode(true));
+  const fixed = fix.cloneNode(true);
+  const events = [...feed.children].map((li) => li.cloneNode(true));
+  const names = { you: 'You', asha: 'Asha' };
+  let run = 0; // bumps on every replay; an older run stops at its next wait
+  const wait = (ms, id) => new Promise((ok, stop) => setTimeout(() => (id === run ? ok() : stop()), ms));
+  const mkCaret = (name) => { const c = document.createElement('span'); c.className = `caret c-${name}`; c.dataset.who = names[name]; return c; };
+  // Types src's text into dest, rebuilding src's tags (syntax colours) around the caret as it goes.
+  const typeNode = async (src, dest, c, id, ms) => {
+    for (const n of src.childNodes) {
+      if (n.nodeType === 3) { dest.append(c); for (const ch of n.data) { c.before(ch); await wait(ms + Math.random() * ms, id); } }
+      else { const el = n.cloneNode(false); dest.append(el); await typeNode(n, el, c, id, ms); dest.append(c); }
     }
-    if (focus) tab.focus();
-  }
-  for (const t of tabs) {
-    t.addEventListener('click', () => { bench.classList.add('manual'); pick(t); });
-    t.addEventListener('animationend', () => pick(tabs[(tabs.indexOf(t) + 1) % tabs.length]));
-    t.addEventListener('keydown', (e) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (!step) return;
-      bench.classList.add('manual');
-      pick(tabs[(tabs.indexOf(t) + step + tabs.length) % tabs.length], true);
-    });
-  }
-  document.querySelector('[data-start]').addEventListener('click', (e) => { e.preventDefault(); start.click(); });
+  };
+  let t0 = 0, tick = 0;
+  const elapsed = () => { const n = Math.floor((Date.now() - t0) / 1000); return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; };
+  const log = (i) => { const li = events[i].cloneNode(true); li.querySelector('time').textContent = elapsed(); li.classList.add('new'); feed.append(li); };
+  const watching = (n) => {
+    who.querySelectorAll('i').forEach((el, k) => el.classList.toggle('off', k >= n));
+    who.querySelector('span').textContent = n ? `${n} watching` : 'waiting for viewers';
+    stage.classList.toggle('quiet', n < 2); // hides Ravi's and Mei's pointers until they join
+  };
+  const holder = (name) => { pen.className = `stage-pen c-${name}`; pen.textContent = name === 'you' ? 'You have the pen' : `${names[name]} has the pen`; };
+  const react = (emoji, from) => {
+    const r = Object.assign(document.createElement('span'), { className: 'stage-react', textContent: emoji });
+    const p = $(from).getBoundingClientRect(), d = doc.getBoundingClientRect();
+    r.style.left = `${p.left - d.left}px`; r.style.top = `${p.top - d.top}px`;
+    doc.append(r); setTimeout(() => r.remove(), 2500);
+  };
 
-  // Real values in the visitor's own time zone.
-  const clock = (d, tz) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: tz ? undefined : '2-digit', timeZone: tz });
-  document.getElementById('jwt-exp').textContent = new Date(1893456000e3).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' your time';
-  const zones = [['Your time', undefined], ['London', 'Europe/London'], ['New York', 'America/New_York'], ['Tokyo', 'Asia/Tokyo']];
-  function tick() {
-    const d = new Date();
-    document.getElementById('t-now').textContent = Math.floor(d / 1000);
-    document.getElementById('t-date').textContent = d.toLocaleDateString([], { dateStyle: 'full' });
-    document.getElementById('t-zones').replaceChildren(...zones.map(([name, tz]) => {
-      const li = document.createElement('li');
-      const n = document.createElement('span'); n.textContent = name;
-      const b = document.createElement('b'); b.textContent = clock(d, tz);
-      li.append(n, b);
-      return li;
-    }));
+  async function play(id) {
+    [...code.children].forEach((li) => li.replaceChildren());
+    feed.replaceChildren(); replay.hidden = true; paste.className = 'stage-paste wait';
+    watching(0); holder('you');
+    t0 = Date.now(); clearInterval(tick); tick = setInterval(() => { clock.textContent = elapsed(); }, 250);
+    const you = mkCaret('you');
+    await wait(400, id); log(0);
+    const first = lines[2].cloneNode(true);
+    first.querySelector('#stage-fix').replaceChildren(Object.assign(document.createElement('i'), { className: 'ts', textContent: '"Hello, "' }), ' + name');
+    for (const k of [0, 1, 2, 3]) {
+      await typeNode(k === 2 ? first : lines[k], code.children[k], you, id, 22);
+      if (k === 0) { watching(1); log(1); }
+      if (k === 1) { watching(3); log(2); }
+      await wait(160, id);
+    }
+    await wait(500, id); log(3);
+    await wait(900, id); you.remove(); holder('asha'); log(4);
+    // Asha has the pen: she selects the string concatenation and rewrites it as a template string
+    const live = code.querySelector('#stage-fix'), asha = mkCaret('asha');
+    live.after(asha); await wait(500, id);
+    live.classList.add('sel'); await wait(700, id);
+    live.classList.remove('sel'); live.replaceChildren(); live.classList.add('by');
+    await typeNode(fixed, live, asha, id, 45);
+    await wait(500, id); asha.remove(); log(5);
+    await wait(300, id); react('👏', 'ptr-ravi'); log(6);
+    await wait(900, id); live.classList.remove('by'); holder('you');
+    await typeNode(lines[5], code.children[5], you, id, 18);
+    await wait(350, id); paste.className = 'stage-paste'; log(7);
+    await wait(1800, id); react('❤️', 'ptr-mei'); await wait(500, id); log(8);
+    clearInterval(tick); replay.hidden = false;
   }
-  tick(); setInterval(tick, 1000);
+  const go = () => { const id = ++run; play(id).catch(() => {}); };
+  replay.addEventListener('click', go);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) go();
+}
 
-  // The "Try it" box: same detector as page-wide paste, shown inline.
-  const box = document.getElementById('paste-box');
+// The "Your turn" box: same detector as page-wide paste, shown inline.
+const box = document.getElementById('paste-box');
+if (box) {
   const hit = document.getElementById('paste-hit');
   let found = null;
   box.addEventListener('input', async () => {
@@ -108,3 +136,7 @@ if (bench) {
   });
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter') hit.querySelector('button')?.click(); });
 }
+
+// Two light rays on the home grid, on a new route each round (lights.js). None for reduced motion.
+const heroTop = document.querySelector('.hero-top');
+if (heroTop && !matchMedia('(prefers-reduced-motion: reduce)').matches) import('./lights.js').then((m) => m.start(heroTop));

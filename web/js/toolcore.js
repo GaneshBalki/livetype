@@ -1065,7 +1065,26 @@ export const TZ_ALIASES = {
   Japan: 'Asia/Tokyo', JST: 'Asia/Tokyo', Korea: 'Asia/Seoul', Philippines: 'Asia/Manila', Vietnam: 'Asia/Ho_Chi_Minh', Thailand: 'Asia/Bangkok',
   Indonesia: 'Asia/Jakarta', Malaysia: 'Asia/Kuala_Lumpur', SGT: 'Asia/Singapore', Australia: 'Australia/Sydney', AEST: 'Australia/Sydney', Canberra: 'Australia/Sydney',
   'New Zealand': 'Pacific/Auckland', Wellington: 'Pacific/Auckland',
+  BST: 'Europe/London', ET: 'America/New_York', CT: 'America/Chicago', MT: 'America/Denver', PT: 'America/Los_Angeles', CDT: 'America/Chicago', MDT: 'America/Denver',
+  AKST: 'America/Anchorage', HST: 'Pacific/Honolulu', AST: 'America/Halifax', ADT: 'America/Halifax', NST: 'America/St_Johns', BRT: 'America/Sao_Paulo', ART: 'America/Argentina/Buenos_Aires',
+  WET: 'Europe/Lisbon', CEST: 'Europe/Paris', EET: 'Europe/Athens', EEST: 'Europe/Athens', MSK: 'Europe/Moscow', GST: 'Asia/Dubai', PKT: 'Asia/Karachi', NPT: 'Asia/Kathmandu',
+  HKT: 'Asia/Hong_Kong', KST: 'Asia/Seoul', WIB: 'Asia/Jakarta', PHT: 'Asia/Manila', AWST: 'Australia/Perth', ACST: 'Australia/Adelaide', AEDT: 'Australia/Sydney',
+  NZST: 'Pacific/Auckland', NZDT: 'Pacific/Auckland', SAST: 'Africa/Johannesburg', WAT: 'Africa/Lagos', EAT: 'Africa/Nairobi', CAT: 'Africa/Maputo',
 };
+// Short names with more than one meaning. The first is what a bare "IST" means here; the search
+// list shows them all, so nobody is silently sent to the wrong country.
+export const TZ_ALSO = {
+  IST: [['India', 'Asia/Kolkata'], ['Ireland', 'Europe/Dublin'], ['Israel', 'Asia/Jerusalem']],
+  CST: [['US Central', 'America/Chicago'], ['China', 'Asia/Shanghai'], ['Cuba', 'America/Havana']],
+  BST: [['UK', 'Europe/London'], ['Bangladesh', 'Asia/Dhaka']],
+  AST: [['Atlantic', 'America/Halifax'], ['Arabia', 'Asia/Riyadh']],
+  EST: [['US Eastern', 'America/New_York'], ['Australia', 'Australia/Sydney']],
+  MST: [['US Mountain', 'America/Denver'], ['Malaysia', 'Asia/Kuala_Lumpur']],
+  GST: [['Gulf', 'Asia/Dubai'], ['South Georgia', 'Atlantic/South_Georgia']],
+};
+// tzSearchNames: every list entry for the city search, ambiguous short names once per meaning.
+export const tzSearchNames = (zones = tzZones()) => [...zones.map((z) => tzOption(z)),
+  ...Object.entries(TZ_ALIASES).flatMap(([name, z]) => (TZ_ALSO[name] ? TZ_ALSO[name].map(([where, zz]) => tzOption(zz, `${name}, ${where}`)) : [tzOption(z, name)]))];
 // tzZones: every zone this browser knows (400+), always including UTC.
 export function tzZones() {
   let list = [];
@@ -1081,7 +1100,8 @@ export function tzFind(text, zones = tzZones()) {
   if (!t) return null;
   const id = /\(([^()]+)\)\s*$/.exec(t)?.[1] ?? t;
   const listed = zones.find((z) => z === id || tzName(z) === id);
-  if (listed || tzValid(id)) return tzCanon(listed || id);
+  // Bare ICU legacy ids (BST is Dhaka there, EST has no DST) must lose to TZ_ALIASES below.
+  if (listed || (id.includes('/') && tzValid(id))) return tzCanon(listed || id);
   const q = squash(t);
   const exact = zones.find((z) => [z, tzName(z), tzCity(z), z.split('/').pop()].some((n) => squash(n) === q));
   if (exact) return tzCanon(exact);
@@ -1099,6 +1119,31 @@ export function tzPlanner(zones, startMs, work = [9 * 60, 18 * 60]) {
   }));
   const overlap = Array.from({ length: 24 }, (_, i) => rows.length > 0 && rows.every((r) => r[i].work));
   return { rows, overlap };
+}
+// tzNextChange: the first clock change in `zone` after `ms` and within `days`, as
+// { at, from, to } (offsets in minutes), or null. A day at a time, then halving to the minute.
+export function tzNextChange(zone, ms, days = 56) {
+  ms = Math.floor(ms / 6e4) * 6e4;
+  const o = tzOffset(zone, ms);
+  for (let d = 1; d <= days; d++) {
+    let hi = ms + d * 864e5;
+    if (tzOffset(zone, hi) === o) continue;
+    let lo = hi - 864e5;
+    while (hi - lo > 6e4) { const mid = lo + Math.floor((hi - lo) / 12e4) * 6e4; if (tzOffset(zone, mid) === o) lo = mid; else hi = mid; }
+    return { at: hi, from: o, to: tzOffset(zone, hi) };
+  }
+  return null;
+}
+// Add-to-calendar: links and an .ics file, all in UTC so no calendar has to guess a zone.
+const icsTime = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, '');
+export const gcalUrl = (title, start, end, details) => 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: title, dates: `${icsTime(start)}/${icsTime(end)}`, details });
+export const outlookUrl = (title, start, end, body) => 'https://outlook.live.com/calendar/0/action/compose?' + new URLSearchParams({ rru: 'addevent', subject: title, startdt: new Date(start).toISOString(), enddt: new Date(end).toISOString(), body });
+export function icsEvent(title, start, end, details, now = Date.now()) {
+  const esc = (t) => t.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
+  const fold = (l) => l.match(/.{1,73}/gu).join('\r\n ');  // lines stay under 75 characters
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DevShire//Time Zone Converter//EN', 'BEGIN:VEVENT', `UID:${start}-${now}@devshire.in`,
+    `DTSTAMP:${icsTime(now)}`, `DTSTART:${icsTime(start)}`, `DTEND:${icsTime(end)}`, `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc(details)}`, 'END:VEVENT', 'END:VCALENDAR']
+    .map(fold).join('\r\n') + '\r\n';
 }
 // tzRanges: runs of true cells as [first, lastPlusOne] pairs, e.g. [false, true, true] → [[1, 3]].
 export function tzRanges(cells) {

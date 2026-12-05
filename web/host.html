@@ -31,6 +31,10 @@
       <button type="button" id="take-back" class="primary sm">Take back</button>
     </div>
     <div id="editor" class="text" contenteditable="false" role="textbox" aria-multiline="true" spellcheck="false" data-placeholder="Start typing…" aria-label="Your text"></div>
+    <div id="empty-hint" class="empty-hint" hidden>
+      <p><b>Your session is live.</b> Type or paste below. Anyone with this link watches every keystroke.</p>
+      <p class="hint-row"><code id="hint-link"></code><button type="button" id="hint-copy" class="primary sm">Copy link</button></p>
+    </div>
   </section>
   <div id="drawer" class="drawer">
     <section id="pane-share" class="pane share" aria-label="Share">
