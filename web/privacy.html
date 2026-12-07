@@ -46,10 +46,11 @@
   <p>Deleted sessions cannot be recovered.</p>
 
   <h2>In your browser</h2>
-  <p>DevShire uses no cookies. Your browser remembers your theme, your viewer name and your place in a session, and you can clear these at any time.</p>
+  <p>DevShire uses no cookies. Your browser remembers your theme, your viewer name, your place in a session and which tool boxes you opened (their names only), and you can clear these at any time.</p>
   <p>The tools run on your device. What you type in a tool is kept for that browser tab only and is gone when you close it. The JWT Decoder, Hash Generator and Base64 Encoder keep only their settings, never what you paste.</p>
   <p>Tool pages without a Share live button are served with a security policy (<code>connect-src 'none'</code>) that stops the page from making any network request, so what you paste there cannot be sent anywhere. You can check this in your browser's developer tools, on the Network tab.</p>
   <p>Share live and Discuss live are the only way tool text reaches our server, and they ask first. Before sending, they look on your device for keys, tokens and passwords and replace what they find with [hidden].</p>
+  <p>DevShire is open source. You can read every line of the code that runs these tools on <a href="https://github.com/GaneshBalki/livetype">GitHub</a> and check these promises for yourself.</p>
 
   <h2>Security</h2>
   <p>All traffic is encrypted (HTTPS). Links are random and cannot be guessed in practice. Everything viewers send is cleaned before it is shown.</p>

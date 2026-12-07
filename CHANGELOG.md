@@ -4,6 +4,12 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.14.0] - 2026-12-07
+
+### Changed
+
+- Tools open simpler: extra boxes (Regex explanation, tests and other languages; Color contrast and shades; JWT signature check; UUID inspector; Cron in other formats; Timestamp in other cities; Meeting planner; Word Counter top words) start folded. Click a box title to open it; the page remembers which ones you opened.
+
 ## [4.13.0] - 2026-12-04
 
 ### Added

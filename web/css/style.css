@@ -2009,3 +2009,11 @@ html:not(.js) .page-search { display: none; }
 .tl-rx-tests li.bad b { color: var(--danger); }
 .tl-rx-tests code { font: 13px var(--mono); }
 .tl-rx-issues { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+/* 4.14: extra boxes fold, so each tool opens simple */
+.tl-fold > summary { cursor: pointer; list-style: none; user-select: none; }
+.tl-fold > summary::-webkit-details-marker { display: none; }
+.tl-fold > summary .tl-box-title::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 10px 2px 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s; }
+.tl-fold[open] > summary .tl-box-title::before { transform: rotate(45deg); }
+.tl-fold:not([open]) > summary { border-bottom: 0; }
+.tl-fold > summary:hover .tl-box-title { color: var(--fg); }
+.tl-fold > summary:focus-visible { outline: 2px solid var(--live); outline-offset: -2px; }
