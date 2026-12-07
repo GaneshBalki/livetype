@@ -2017,3 +2017,7 @@ html:not(.js) .page-search { display: none; }
 .tl-fold:not([open]) > summary { border-bottom: 0; }
 .tl-fold > summary:hover .tl-box-title { color: var(--fg); }
 .tl-fold > summary:focus-visible { outline: 2px solid var(--live); outline-offset: -2px; }
+/* 4.15: viewers can start their own session */
+.pill.own { text-decoration: none; color: var(--live); font-weight: 600; }
+.pill.own:hover { border-color: var(--live); }
+@media (max-width: 440px) { body:has(.pill.own) .bar .brand { font-size: 0; gap: 0; } } /* phones: logo only, so the bar stays one line */
