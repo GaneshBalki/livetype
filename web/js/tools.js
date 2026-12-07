@@ -156,6 +156,21 @@ function box(title, body, ...right) {
   const head = h('div', 'tl-box-head', h('span', 'tl-box-title', title), h('span', 'tl-box-right', ...right));
   return h('section', 'tl-box', head, body);
 }
+// fold: an extra box that starts closed, so every tool first shows just its main input and output.
+// Opening one is remembered (per tool and box) for later visits. Only box names are stored, never content.
+const OPENED = 'devshire-open';
+const opened = () => { try { return new Set(JSON.parse(localStorage.getItem(OPENED)) || []); } catch { return new Set(); } };
+function fold(title, body, ...right) {
+  const k = id + ':' + title;
+  const d = h('details', 'tl-box tl-fold', h('summary', 'tl-box-head', h('span', 'tl-box-title', title), h('span', 'tl-box-right', ...right)), body);
+  d.open = opened().has(k);
+  d.addEventListener('toggle', () => {
+    const o = opened();
+    if (d.open) o.add(k); else o.delete(k);
+    try { localStorage.setItem(OPENED, JSON.stringify([...o])); } catch { /* private mode: just not remembered */ }
+  });
+  return d;
+}
 function area(placeholder, rows = 10) {
   const t = h('textarea', 'tl-input');
   t.placeholder = placeholder;
@@ -740,7 +755,7 @@ const TOOLS = {
         often ? h('p', 'tl-note', 'GitHub Actions runs schedules at most every 5 minutes, and a run can start late when GitHub is busy.') : '',
         box(`Next runs (${tzCity(s.zone)}${s.zone === here ? ', your time' : ''})`, next.length ? runRows : h('p', 'tl-err tl-pad', 'This schedule never runs (for example, 30 February).')),
         next.some((r) => r.dst) ? h('p', 'tl-note', DST_RULE[c.dialect]) : '',
-        box('Same schedule in other formats', rows(others)),
+        fold('Same schedule in other formats', rows(others)),
         box('Fields', fieldRows),
       );
     };
@@ -1051,7 +1066,7 @@ const TOOLS = {
       bar(grow(), example(() => { input.value = EXAMPLE_JWT; key.value = 'devshire-example-secret'; s.enc = 'text'; encSeg.children[0].click(); run(); }), button('Clear', () => { input.value = ''; key.value = ''; run(); input.focus(); })),
       box('Token', input), msg, warns,
       h('div', 'tl-two', box('Header', head.el, copyBtn(() => head.text)), box('Payload', pay.el, toJson(() => pay.text), copyBtn(() => pay.text))),
-      box('Verify signature', h('div', 'tl-pad', key, result), encSeg), claims,
+      fold('Verify signature', h('div', 'tl-pad', key, result), encSeg), claims,
     );
     run();
   },
@@ -1127,7 +1142,7 @@ const TOOLS = {
         }
         t.append(h('div', 'tl-row', h('span', 'tl-row-label', city(z)), h('span', 'tl-row-val', h('code', '', v), h('span', 'muted small', ' ' + tzOffsetText(tzOffset(z, ms)))), btns));
       }
-      res.append(box('Same moment in', t, h('span', 'ts-add', add)));
+      res.append(fold('Same moment in', t, h('span', 'ts-add', add)));
       const where = r.assumed && r.assumed !== 'UTC' && r.assumed !== 'local' ? `${tzCity(r.assumed)} time (${r.assumed})` : '';
       if (r.assumed === 'UTC') res.append(h('p', 'tl-note', 'A date on its own is read as midnight UTC (the ISO 8601 rule). Add a time, such as T09:00, to read it in your own time zone.'));
       else if (where) res.append(h('p', 'tl-note', r.unit === 'excel' ? `Excel dates carry no time zone, so this is read as ${where}. Change the time zone above if the sheet came from elsewhere.`
@@ -1306,7 +1321,7 @@ const TOOLS = {
       }
       const hoursBtn = button('Working hours', () => { hoursOpen = !hoursOpen; hoursList.hidden = !hoursOpen; hoursBtn.setAttribute('aria-expanded', hoursOpen); });
       hoursBtn.setAttribute('aria-expanded', hoursOpen);
-      plan.replaceChildren(box('Meeting planner', h('div', '', wrap, hoursList, h('div', 'tz-foot', h('p', 'tz-sum small', summary), legend)),
+      plan.replaceChildren(fold('Meeting planner', h('div', '', wrap, hoursList, h('div', 'tz-foot', h('p', 'tz-sum small', summary), legend)),
         hoursBtn, seg([[false, '24h'], [true, '12h']], !!s.h12, (v) => { s.h12 = v; run(); }, 'Clock')));
       const on = grid.querySelector('.tz-band'); // on a phone, scroll the strip to the chosen hour
       if (on && wrap.scrollWidth > wrap.clientWidth) wrap.scrollLeft += on.getBoundingClientRect().left - wrap.getBoundingClientRect().left - wrap.clientWidth / 2;
@@ -1403,13 +1418,13 @@ const TOOLS = {
     const pasted = h('p', 'tl-note tl-rx-pasted');
     // Explanation, tests and other languages: built from the pattern alone, after it compiles.
     const ex = h('div', 'tl-rx-ex');
-    const exBox = box('Explanation', ex);
+    const exBox = fold('Explanation', ex);
     const yes = area('One line per text that should match', 4), no = area('One line per text that should not match', 4);
     yes.value = s.yes; no.value = s.no;
     const testOut = h('ul', 'tl-rx-tests'), testSum = h('span', 'small tl-stat');
-    const testBox = box('Tests', h('div', 'tl-pad', h('div', 'tl-two', h('label', 'tl-rx-tl', h('span', 'muted small', 'Should match'), yes), h('label', 'tl-rx-tl', h('span', 'muted small', 'Should not match'), no)), testOut), testSum);
+    const testBox = fold('Tests', h('div', 'tl-pad', h('div', 'tl-two', h('label', 'tl-rx-tl', h('span', 'muted small', 'Should match'), yes), h('label', 'tl-rx-tl', h('span', 'muted small', 'Should not match'), no)), testOut), testSum);
     const port = h('div', 'tl-rows');
-    const portBox = box('Use it in other languages', port);
+    const portBox = fold('Use it in other languages', port);
     const lines = (t) => t.split('\n').filter((l) => l !== '');
     const run = async () => {
       Object.assign(s, { pattern: pat.value, text: input.value, repl: repl.value, yes: yes.value, no: no.value }); save(s);
@@ -1475,10 +1490,10 @@ const TOOLS = {
       pasted,
       bar(flagBox),
       h('div', 'tl-two', box('Text', input), box('Highlighted', hl)),
-      exBox,
       list,
       bar(h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Replace'), repl)),
       box('After replace', replOut.el, copyBtn(() => replOut.text)),
+      exBox,
       testBox,
       portBox,
     );
@@ -1519,7 +1534,7 @@ const TOOLS = {
         ['Sentences', t.sentences], ['Paragraphs', t.paragraphs], ['Lines', t.lines], ['Reading time', mins(t.readMin)], ['Speaking time', mins(t.speakMin)]]
         .map(([k, v]) => h('div', 'tl-stat-box', h('b', '', typeof v === 'number' ? v.toLocaleString() : v), h('span', 'muted small', k))));
       top.replaceChildren();
-      if (t.top.length) top.append(box('Most used words (4+ letters)', rows(t.top.map(([w, n]) => [w, `${n}×`]))));
+      if (t.top.length) top.append(fold('Most used words (4+ letters)', rows(t.top.map(([w, n]) => [w, `${n}×`]))));
     };
     input.addEventListener('input', debounce(run, 80));
     root.append(grid, box('Text', input, button('Clear', () => { input.value = ''; run(); input.focus(); })), top);
@@ -1692,7 +1707,7 @@ const TOOLS = {
         sel('List as', [['lines', 'One per line'], ['commas', 'Commas'], ['json', 'JSON array']], 'join')),
       note,
       box('UUIDs', o.el, copyBtn(() => o.text), button('Download', () => (o.text ? saveFile(new Blob([o.text + '\n'], { type: 'text/plain' }), s.join === 'json' ? 'uuids.json' : 'uuids.txt') : toast('Nothing to download yet.')))),
-      box('Inspect a UUID or ULID', h('div', 'tl-pad', chk, info)),
+      fold('Inspect a UUID or ULID', h('div', 'tl-pad', chk, info)),
     );
     gen(); inspect();
   },
@@ -1797,14 +1812,14 @@ const TOOLS = {
     const ccRows = h('div'), sample = h('div', 'tl-cc-sample', h('strong', '', 'Large heading'), h('span', '', 'Body text at 16px, the size most of a page is set in.'));
     const swap = button('Swap', () => { s.role = s.role === 'bg' ? 'text' : 'bg'; run(); }, 'ghost sm');
     swap.title = 'Swap which color is the text and which is the background';
-    const ccBox = box('Contrast', h('div', '', h('div', 'tl-pad', h('div', 'tl-cc-bar', h('label', 'opt', otherLabel, other), swap), sample), ccRows));
+    const ccBox = fold('Contrast', h('div', '', h('div', 'tl-pad', h('div', 'tl-cc-bar', h('label', 'opt', otherLabel, other), swap), sample), ccRows));
     const verdict = (r, aa, aaa) => (aaa && r >= aaa ? 'passes AAA' : r >= aa ? `passes AA${aaa ? `; AAA needs ${aaa}:1` : ''}` : `fails: AA needs ${aa}:1`);
 
     // Shades 50…950, each a button that copies its HEX.
     const grid = h('div', 'tl-shades');
     let shades = [];
     const css = (k) => `:root {\n${shades.map((x) => `  --color-${x.step}: ${x[k]};`).join('\n')}\n}`;
-    const shBox = box('Shades', h('div', 'tl-pad', grid, h('p', 'muted small', 'Click a shade to copy it. Your color keeps its own step, marked with a dot; the rest share its hue on an OKLCH lightness scale.')),
+    const shBox = fold('Shades', h('div', 'tl-pad', grid, h('p', 'muted small', 'Click a shade to copy it. Your color keeps its own step, marked with a dot; the rest share its hue on an OKLCH lightness scale.')),
       button('Copy CSS', () => copy(css('hex')), 'ghost sm'), button('Copy as OKLCH', () => copy(css('oklch')), 'ghost sm'));
 
     const res = h('div');
