@@ -4,6 +4,14 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.16.0] - 2026-12-07
+### Fixed
+- The home page now lists SSH Key Generator, Certificate Decoder and Byte Size Converter, so ⌘K finds them there too. A test now fails if a tool is missing from the home page.
+### Changed
+- Regex Tester shows the four common flags (g, i, m, s); u, v and y sit behind "More" and open on their own when a pasted pattern uses them.
+- Shorter search-result descriptions for 12 tools (165 characters or less).
+- The "New" label on the home page points to the SSH key and certificate tools.
+
 ## [4.15.0] - 2026-12-07
 
 ### Added

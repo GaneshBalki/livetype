@@ -31,7 +31,7 @@ var toolGroups = []string{"Data", "Code", "Encode", "Text"}
 var tools = []*tool{
 	{Slug: "json", Name: "JSON Formatter", Group: "Data", Icon: "M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1",
 		Title: "JSON Formatter, Validator and Repair – Tree View, Free | DevShire",
-		Desc:  "Format, validate and repair JSON in your browser. Fixes comments, trailing commas and single quotes and lists every fix, shows a tree with copyable paths, and opens big files. Nothing is uploaded.",
+		Desc:  "Format, validate and repair JSON in your browser. Fixes comments and trailing commas, lists every fix, and shows a tree with copyable paths. Nothing is uploaded.",
 		Blurb: "Format, validate and repair JSON. Every fix is listed; nothing is uploaded.",
 		Help: []help{
 			{"Repair:", "fixes comments, trailing commas, single quotes, Python True/None and cut-off text, and lists every change."},
@@ -41,7 +41,7 @@ var tools = []*tool{
 		}},
 	{Slug: "json-compare", Name: "JSON Compare", Group: "Data", Icon: "M8 3H6a2 2 0 0 0-2 2v4l-2 3 2 3v4a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v4l2 3-2 3v4a2 2 0 0 1-2 2h-2M9 10h6M9 14h6",
 		Title: "JSON Compare – Diff Two JSON Files Online | DevShire",
-		Desc:  "Compare two JSON documents side by side and see every added, removed and changed value by its path. Lists matched by id, fields ignored, JSON Patch output. Runs in your browser.",
+		Desc:  "Compare two JSON documents and see every added, removed and changed value by its path. Match lists by id, ignore fields, get a JSON Patch. Runs in your browser.",
 		Blurb: "See what changed between two JSON files, path by path.",
 		Help: []help{
 			{"Data, not text:", "key order, spacing and line breaks are ignored; only real changes show."},
@@ -60,7 +60,7 @@ var tools = []*tool{
 		}},
 	{Slug: "timestamp", Name: "Timestamp Converter", Group: "Data", Icon: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
 		Title: "Unix Timestamp Converter – Epoch to Date, Free | DevShire",
-		Desc:  "Convert Unix timestamps (seconds to nanoseconds, .NET ticks, FILETIME, Excel) to dates in any time zone and back. Reads ObjectId and ULID times, and annotates whole logs.",
+		Desc:  "Convert Unix timestamps (seconds to nanoseconds, .NET ticks, Excel) to dates in any time zone and back. Reads ObjectId and ULID times, and annotates logs.",
 		Blurb: "Unix time to date and back, in UTC and your time zone.",
 		Help: []help{
 			{"Any format:", "paste a Unix time, a date like 2026-11-27 14:30, or a MongoDB ObjectId, ULID or UUID v1/v7."},
@@ -89,7 +89,7 @@ var tools = []*tool{
 		}},
 	{Slug: "curl", Name: "cURL to Code", Group: "Code", Icon: "M4 17l6-5-6-5M12 19h8",
 		Title: "cURL to Code Converter – fetch, Python, Go, Java, C#, PHP | DevShire",
-		Desc:  "Paste a curl command, a fetch call or a PowerShell request and get the same request in 11 languages: fetch, axios, Python requests and httpx, Go, PHP, Java, C#, Rust, PowerShell or curl. Hide secrets before you share.",
+		Desc:  "Turn a curl command or fetch call into the same request in 11 languages: fetch, axios, Python, Go, PHP, Java, C#, Rust and more. Hide secrets before you share.",
 		Blurb: "Turn a curl command into fetch, Python or Go code.",
 		Help: []help{
 			{"From Chrome:", "Network tab → right-click a request → Copy → Copy as cURL, Copy as fetch or Copy as PowerShell."},
@@ -99,7 +99,7 @@ var tools = []*tool{
 		}},
 	{Slug: "sql", Name: "SQL Formatter", Group: "Code", Icon: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
 		Title: "SQL Formatter – Format and Beautify SQL Online | DevShire",
-		Desc:  "Format messy SQL into clean, indented queries for PostgreSQL, MySQL, SQLite, SQL Server, BigQuery or Snowflake. CASE and CREATE TABLE laid out, unclosed strings and brackets pointed out. Runs in your browser.",
+		Desc:  "Format messy SQL into clean, indented queries for PostgreSQL, MySQL, SQLite, SQL Server, BigQuery or Snowflake, and spot unclosed strings. Runs in your browser.",
 		Blurb: "Lay out messy SQL one clause per line, or minify it.",
 		Help: []help{
 			{"Layout:", "each clause (SELECT, FROM, WHERE…) starts a line; subqueries are indented; CASE gets one WHEN per line; CREATE TABLE one column per line."},
@@ -110,7 +110,7 @@ var tools = []*tool{
 		}},
 	{Slug: "color", Name: "Color Converter", Group: "Code", Icon: "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11zM9 15a3 3 0 0 0 3 3",
 		Title: "Color Converter – HEX, RGB, HSL, OKLCH, LAB and P3 | DevShire",
-		Desc:  "Convert any CSS color between HEX, RGB, HSL, HWB, OKLCH, OKLab, LAB, LCH and Display P3, see if it fits in sRGB, check its contrast against any second color, and get a 50 to 950 shade scale as CSS variables. Runs in your browser.",
+		Desc:  "Convert any CSS color between HEX, RGB, HSL, OKLCH, LAB and Display P3, check text contrast, and get a 50 to 950 shade scale as CSS variables. Runs in your browser.",
 		Blurb: "Convert HEX, RGB and HSL, and check text contrast.",
 		Help: []help{
 			{"Any format:", "HEX, rgb(), hsl(), hwb(), oklch(), oklab(), lab(), lch(), color(display-p3 …) or a name like teal. Use the picker, or Pick from screen in Chrome and Edge."},
@@ -120,7 +120,7 @@ var tools = []*tool{
 		}},
 	{Slug: "json-ts", Name: "JSON to TypeScript", Group: "Code", Icon: "M3 3h18v18H3zM7 11h6M10 11v7M20 11.5a2.5 2.5 0 0 0-4 .5c0 2.5 4 1.5 4 4a2.5 2.5 0 0 1-4 .5",
 		Title: "JSON to TypeScript – Interfaces from JSON, Online | DevShire",
-		Desc:  "Paste JSON and get TypeScript interfaces or types, or a Zod schema. Objects in arrays are merged, and fields missing from some of them become optional. Runs in your browser.",
+		Desc:  "Paste JSON and get TypeScript interfaces, types or a Zod schema. Objects in arrays are merged, and fields missing from some become optional. Runs in your browser.",
 		Blurb: "Turn sample JSON into TypeScript interfaces.",
 		Help: []help{
 			{"Nested objects:", "each one gets its own interface, named after its key."},
@@ -130,7 +130,7 @@ var tools = []*tool{
 		}},
 	{Slug: "uuid", Name: "UUID Generator", Group: "Data", Icon: "M3 5h18v14H3zM7 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 16c.6-1.6 1.8-2.4 3-2.4s2.4.8 3 2.4M14 10h4M14 14h3",
 		Title: "UUID Generator – v4 and v7, Bulk, Online | DevShire",
-		Desc:  "Generate v4, time-ordered v7 or name-based v5 UUIDs and ULIDs in bulk, one per line, comma separated or as a JSON array. Inspect any UUID or ULID: version, time, node and a colored layout. Runs in your browser.",
+		Desc:  "Generate v4, time-ordered v7 or name-based v5 UUIDs and ULIDs in bulk, and inspect any UUID or ULID: version, time and a colored layout. Runs in your browser.",
 		Blurb: "Make v4 or v7 UUIDs in bulk, and inspect any UUID.",
 		Help: []help{
 			{"v4 or v7:", "v4 is fully random; v7 starts with the time, so it sorts well as a database key."},
@@ -149,7 +149,7 @@ var tools = []*tool{
 		}},
 	{Slug: "url", Name: "URL Encoder", Group: "Encode", Icon: "M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1",
 		Title: "URL Encode and Decode – Query Parameters, Punycode | DevShire",
-		Desc:  "Percent-encode or decode URLs in four styles, including form and strict RFC 3986. Edit query parameters in a table, catch double encoding, and see punycode hosts with look-alike warnings. Runs in your browser.",
+		Desc:  "Percent-encode or decode URLs in four styles, edit query parameters in a table, catch double encoding and spot look-alike domains. Runs in your browser.",
 		Blurb: "Percent-encode or decode URLs and see every query parameter.",
 		Help: []help{
 			{"Four styles:", "one value, whole URL (keeps : / ? & =), form (+ for spaces) or strict RFC 3986."},
@@ -178,7 +178,7 @@ var tools = []*tool{
 		}},
 	{Slug: "password", Name: "Password Generator", Group: "Encode", Icon: "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2",
 		Title: "Password Generator – Random, Passphrase and PIN | DevShire",
-		Desc:  "Generate strong random passwords, memorable passphrases from the EFF word list, or PINs, in your browser. Set the symbols a site allows, leave out characters, and see the strength in bits. Nothing is sent or saved.",
+		Desc:  "Generate strong random passwords, passphrases or PINs in your browser. Set the symbols a site allows and see the strength in bits. Nothing is sent or saved.",
 		Blurb: "Make strong random passwords that never leave your device.",
 		Help: []help{
 			{"Secure:", "uses your browser's cryptographic random generator, not Math.random. Nothing is sent, saved or put in the link."},
@@ -206,7 +206,7 @@ var tools = []*tool{
 		}},
 	{Slug: "number-base", Name: "Number Base Converter", Group: "Encode", Icon: "M5 4h2v7M5 11h4M15 4a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0V6a2 2 0 0 1 2-2zM15 13h2v7M15 20h4M7 13a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2z",
 		Title: "Number Base Converter – Binary, Hex, Decimal, Octal | DevShire",
-		Desc:  "Convert numbers between binary, octal, decimal, hex and any base from 2 to 36. See two's complement, bytes and a clickable bit grid at 8 to 128 bits, and how a float is stored in IEEE 754. Runs in your browser.",
+		Desc:  "Convert numbers between binary, octal, decimal, hex and any base from 2 to 36. See two's complement, a clickable bit grid and IEEE 754 floats. Runs in your browser.",
 		Blurb: "Convert between binary, octal, decimal and hex.",
 		Help: []help{
 			{"Any size:", "numbers far beyond 64 bits convert exactly."},
@@ -225,7 +225,7 @@ var tools = []*tool{
 		}},
 	{Slug: "regex", Name: "Regex Tester", Group: "Text", Icon: "M17 3v10M12.7 5.5l8.6 5M12.7 10.5l8.6-5M4 21a2 2 0 1 0 0-.01",
 		Title: "Regex Tester – Explain, Test and Port to Python, Go, Java | DevShire",
-		Desc:  "Test regular expressions live with a plain-English explanation, saved test cases, and the same pattern ready for Python, Go, Java and .NET, with their differences flagged. Runs in your browser.",
+		Desc:  "Test regular expressions live with a plain-English explanation, test cases, and the same pattern ready for Python, Go, Java and .NET. Runs in your browser.",
 		Blurb: "Highlight matches, see capture groups and preview a replace.",
 		Help: []help{
 			{"Explained:", "every part of the pattern in plain words, nested the way the groups nest."},
