@@ -1443,11 +1443,15 @@ const TOOLS = {
     pat.setAttribute('aria-label', 'Pattern');
     const flagBox = h('span', 'tl-opts'), flagIn = {};
     const FLAGS = [['g', 'g: all'], ['i', 'i: ignore case'], ['m', 'm: multiline'], ['s', 's: dot all'], ['u', 'u: unicode'], ['v', 'v: unicode sets'], ['y', 'y: sticky']];
-    const setFlags = (f) => { s.flags = [...new Set(f)].filter((x) => flagIn[x]).join(''); for (const [k] of FLAGS) flagIn[k].checked = s.flags.includes(k); };
+    // g, i, m and s cover most patterns; u, v and y wait behind "More" until asked for or set.
+    const rare = h('span', 'tl-opts'), more = button('More', () => { rare.hidden = false; more.hidden = true; }, 'linkish small');
+    rare.hidden = true; more.setAttribute('aria-label', 'More flags: u, v, y');
+    const setFlags = (f) => { s.flags = [...new Set(f)].filter((x) => flagIn[x]).join(''); for (const [k] of FLAGS) flagIn[k].checked = s.flags.includes(k); if (/[uvy]/.test(s.flags)) { rare.hidden = false; more.hidden = true; } };
     for (const [f, label] of FLAGS) {
       const l = check(label, false, (on) => { let f2 = on ? s.flags + f : s.flags.replace(f, ''); if (on && 'uv'.includes(f)) f2 = f2.replace(f === 'u' ? 'v' : 'u', ''); setFlags(f2); run(); });
-      flagIn[f] = l.querySelector('input'); flagBox.append(l);
+      flagIn[f] = l.querySelector('input'); ('uvy'.includes(f) ? rare : flagBox).append(l);
     }
+    flagBox.append(more, rare);
     setFlags(s.flags);
     const input = area('Text to test', 8); input.value = s.text;
     const hl = h('pre', 'tl-pre tl-hl');
