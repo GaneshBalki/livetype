@@ -4,6 +4,17 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.15.0] - 2026-12-07
+
+### Added
+
+- SSH Key Generator: makes Ed25519 key pairs in OpenSSH format, with the SHA256 fingerprint, on the user's device. Keys are never saved or sent.
+- Certificate Decoder: reads a PEM certificate or a whole chain (or a .pem/.crt/.cer file, text or DER) and shows subject, issuer, expiry, SANs, key, fingerprints and usage. It warns about expired certificates, SHA-1/MD5 signatures and short RSA keys, and refuses private keys.
+- Byte Size Converter: KB, MB, GB next to KiB, MiB, GiB, plus bits for network speeds.
+- JWT tool: a Create mode signs HS256, HS384 and HS512 tokens. The secret is never saved, and short secrets get a warning.
+- Live session viewer: link preview tags (generic text only, never session content) and a "Start your own" button.
+- Sitemap: every page now has a lastmod date.
+
 ## [4.14.0] - 2026-12-07
 
 ### Changed

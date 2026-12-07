@@ -158,12 +158,13 @@ var tools = []*tool{
 			{"Look-alikes:", "international hosts are shown as read and as punycode, with a warning for letters that only look Latin."},
 		}},
 	{Slug: "jwt", Name: "JWT Decoder", Group: "Encode", Icon: "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z",
-		Title: "JWT Decoder and Verifier – Decode and Check Signatures | DevShire",
-		Desc:  "Decode a JWT and check its signature with a secret, PEM key, certificate or JWKS, all in your browser. Warns about alg none, missing expiry and key confusion. The token never leaves your device.",
+		Title: "JWT Decoder, Verifier and Generator – Decode, Check, Sign | DevShire",
+		Desc:  "Decode a JWT, check its signature with a secret, PEM, certificate or JWKS, or sign a new HS256 token. Warns about alg none and key confusion. Stays on your device.",
 		Blurb: "Read a token, check its signature and spot unsafe claims.",
 		Help: []help{
 			{"Decoded, not verified:", "checking the signature needs the secret key, which should never leave your server."},
 			{"Times:", "exp, iat and nbf are shown as dates, with whether the token has expired."},
+			{"Create:", "sign a new HS256, HS384 or HS512 token with a secret. The secret is never saved."},
 			{"Private:", "tokens are decoded on your device and never sent anywhere."},
 		}},
 	{Slug: "hash", Name: "Hash Generator", Group: "Encode", Icon: "M5 9h14M5 15h14M10 4 8 20M16 4l-2 16",
@@ -185,6 +186,24 @@ var tools = []*tool{
 			{"Site rules:", "type the symbols a site allows, or characters to leave out; every kind you tick still appears."},
 			{"Honest strength:", "shown in bits of randomness, worked out from the settings, not guessed from the result."},
 		}},
+	{Slug: "ssh-key", Name: "SSH Key Generator", Group: "Encode", Icon: "M19 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 11l-8 8M7 16l2 2M5 18l2 2",
+		Title: "SSH Key Generator – Ed25519 Keys Made in Your Browser | DevShire",
+		Desc:  "Make an Ed25519 SSH key pair in OpenSSH format, with its SHA256 fingerprint, ready for GitHub or ssh-copy-id. Keys are made on your device, never saved or uploaded.",
+		Blurb: "Ed25519 key pairs for SSH and GitHub, made on your device.",
+		Help: []help{
+			{"Ed25519:", "the key type GitHub and OpenSSH recommend. The files match what ssh-keygen -t ed25519 writes."},
+			{"Private:", "keys are made by your browser's Web Crypto. They are never saved, sent or put in the address bar."},
+			{"Passphrase:", "add one after you save the key with ssh-keygen -p; the steps are under How to use it."},
+		}},
+	{Slug: "certificate", Name: "Certificate Decoder", Group: "Encode", Icon: "M5 3h14v12H5zM8 7h8M8 10h5M15 15v6l-2-1.5-2 1.5v-6",
+		Title: "SSL Certificate Decoder – Read X.509 PEM, Expiry, SANs | DevShire",
+		Desc:  "Decode an SSL/TLS certificate or a chain: who it is for, who issued it, expiry, SAN names, key size and SHA-256 fingerprint. Read in your browser, never uploaded.",
+		Blurb: "Read a PEM certificate: names, issuer, expiry and fingerprints.",
+		Help: []help{
+			{"Chains:", "paste several certificates at once and each one is shown in order."},
+			{"Warnings:", "expired, not yet valid, SHA-1 or MD5 signatures and RSA keys under 2048 bits are flagged."},
+			{"Files:", "open a .pem, .crt or .cer file, text or binary (DER). It is read on your device."},
+		}},
 	{Slug: "number-base", Name: "Number Base Converter", Group: "Encode", Icon: "M5 4h2v7M5 11h4M15 4a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0V6a2 2 0 0 1 2-2zM15 13h2v7M15 20h4M7 13a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2z",
 		Title: "Number Base Converter – Binary, Hex, Decimal, Octal | DevShire",
 		Desc:  "Convert numbers between binary, octal, decimal, hex and any base from 2 to 36. See two's complement, bytes and a clickable bit grid at 8 to 128 bits, and how a float is stored in IEEE 754. Runs in your browser.",
@@ -195,6 +214,14 @@ var tools = []*tool{
 			{"Any base:", "from 2 to 36, with optional digit grouping and upper case."},
 			{"Width:", "pick 8 to 128 bits to see the signed and unsigned value and the bytes in both orders; click any bit to flip it."},
 			{"Floating point:", "type 0.1 to see the exact value a float stores and how far it is from what you typed."},
+		}},
+	{Slug: "byte-size", Name: "Byte Size Converter", Group: "Data", Icon: "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01",
+		Title: "Byte Size Converter – KB, MB, GB vs KiB, MiB, GiB | DevShire",
+		Desc:  "Convert file sizes between bytes, KB, MB, GB, TB and KiB, MiB, GiB, plus bits for network speeds. Shows why a 1 TB drive reads as 931 GiB. Runs in your browser.",
+		Blurb: "Bytes, KB, MB, GB and KiB, MiB, GiB, side by side.",
+		Help: []help{
+			{"1000 or 1024:", "kB, MB, GB count in 1000s (disks, networks); KiB, MiB, GiB count in 1024s (memory). Tick the box to read MB as 1024s, like Windows does."},
+			{"Bits:", "Mb, Mbit and Mbps are megabits, so they are divided by 8."},
 		}},
 	{Slug: "regex", Name: "Regex Tester", Group: "Text", Icon: "M17 3v10M12.7 5.5l8.6 5M12.7 10.5l8.6-5M4 21a2 2 0 1 0 0-.01",
 		Title: "Regex Tester – Explain, Test and Port to Python, Go, Java | DevShire",
@@ -313,16 +340,19 @@ func render(w http.ResponseWriter, tmpl *template.Template, t *tool) {
 	w.Write(buf.Bytes())
 }
 
+// siteUpdated is the sitemap's <lastmod>: set it to the release date whenever pages change.
+const siteUpdated = "2026-12-07"
+
 // sitemapXML lists the public pages, including every tool.
 func sitemapXML() string {
 	s := `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`
 	for _, p := range []string{"/", "/diff", "/tools"} {
-		s += "<url><loc>https://devshire.in" + p + "</loc></url>"
+		s += "<url><loc>https://devshire.in" + p + "</loc><lastmod>" + siteUpdated + "</lastmod></url>"
 	}
 	for _, t := range tools {
 		if t.Href == "" {
-			s += "<url><loc>https://devshire.in/tools/" + t.Slug + "</loc></url>"
+			s += "<url><loc>https://devshire.in/tools/" + t.Slug + "</loc><lastmod>" + siteUpdated + "</lastmod></url>"
 		}
 	}
-	return s + "<url><loc>https://devshire.in/privacy</loc></url></urlset>"
+	return s + "<url><loc>https://devshire.in/privacy</loc><lastmod>" + siteUpdated + "</lastmod></url></urlset>"
 }

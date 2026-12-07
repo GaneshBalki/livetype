@@ -308,6 +308,24 @@ var guides = map[string]*guide{
 			{"Is my input sent anywhere?", private},
 		},
 	},
+	"byte-size": {
+		About: []string{
+			"Convert a size between bytes, kilobytes, megabytes, gigabytes and terabytes, and their binary twins kibibytes, mebibytes and gibibytes. Type a number with or without a unit, such as 1.5 GB, 512 MiB or 1048576.",
+			"Two systems are in use. Disk makers, networks and macOS count in 1000s, so 1 GB is 1,000,000,000 bytes. Memory and Windows count in 1024s, so Windows shows 1 GiB (1,073,741,824 bytes) and calls it GB. That is why a new 1 TB drive shows as about 931 GB on a Windows PC.",
+			"Network speeds are in bits, not bytes. Type 100 Mbit or 100 Mbps to see that it moves 12.5 MB each second.",
+		},
+		Steps: []string{
+			"Type a size, such as 1.5 GB or 100 Mbit.",
+			"Read it in decimal and binary units side by side, and copy the one you need.",
+			"Tick the box if your number came from Windows, where MB and GB count in 1024s.",
+		},
+		FAQ: []faq{
+			{"Is 1 KB 1000 or 1024 bytes?", "By the standard, 1 kB is 1000 bytes and 1 KiB is 1024 bytes. Many programs, and Windows, still write KB for 1024 bytes. This tool shows both."},
+			{"Why does my 1 TB drive show 931 GB?", "The drive maker counts 1 TB as 1,000,000,000,000 bytes. Windows divides by 1024 three times and shows about 931, but still writes GB. Nothing is missing."},
+			{"What is the difference between Mb and MB?", "Mb (or Mbit) is megabits and MB is megabytes. There are 8 bits in a byte, so a 100 Mbps connection moves at most 12.5 MB each second."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
 	"uuid": {
 		About: []string{
 			"Generate random version 4 UUIDs, version 7 UUIDs that start with the current time so they sort in creation order, name-based version 5 UUIDs, or ULIDs. Make one or up to a thousand at once, in upper case, without hyphens, in braces or as a URN, one per line, comma separated or as a JSON array, and download them as a file.",
@@ -379,14 +397,54 @@ var guides = map[string]*guide{
 			"Paste the token, with or without the word Bearer.",
 			"Read the header, the payload and what each claim means, and check any warnings.",
 			"To check the signature, paste the secret or public key under Verify signature.",
+			"To make a token, switch to Create, edit the payload, type a secret and copy the signed token.",
 		},
 		FAQ: []faq{
 			{"Can it verify the JWT signature?", "Yes, on your device. Paste the shared secret for HS tokens, or the public key for RS, PS, ES and EdDSA tokens as PEM, a certificate, a JWK or a JWKS. The key is never saved and this page is not allowed to make network requests. Use a test secret when you can: a real secret belongs on your server."},
 			{"Why won't it take my private key?", "Checking a signature needs only the public key. A private key lets anyone sign tokens as you, so it should never be pasted into any website, and this page refuses it."},
 			{"What is a key confusion attack?", "A token that says HS256 is checked with a shared secret. If a server checks it with its RSA public key as the secret, anyone can sign a token with that public key, because it is public. The tool warns when an HS token is checked with a public key."},
 			{"Is it safe to paste a real token here?", "Decoding happens only on your device and the token is never sent anywhere: this page is not allowed to make network requests, and it forgets the token when you reload. Still, treat live tokens like passwords and prefer expired or test ones."},
+			{"Can I create a JWT here?", "Yes. Switch to Create, edit the payload, pick HS256, HS384 or HS512 and type a secret. The token is signed on your device and the secret is never saved. Use a test secret: a real one belongs only on your server."},
 			{"Can anyone read a JWT?", "Yes. The header and payload are only Base64URL encoded, not encrypted. Never put passwords or secrets in a JWT payload. An encrypted token (JWE) has five parts instead of three, and only its header can be read."},
 			{"What do exp, iat and nbf mean?", "exp is when the token expires, iat is when it was issued and nbf is the time before which it must not be accepted. All are Unix timestamps in seconds, not milliseconds."},
+		},
+	},
+	"ssh-key": {
+		About: []string{
+			"Make a new Ed25519 SSH key pair: the public key to put on a server or GitHub, the private key file to keep, and the SHA256 fingerprint that ssh and GitHub show for it. Ed25519 keys are short, fast and the type GitHub recommends.",
+			"The keys are made by your browser's built-in Web Crypto on your own device. They are never saved, sent or put in the address bar, and the page's security policy blocks every network request. Close the tab and they are gone.",
+			"The private key is written in the same OpenSSH format as ssh-keygen -t ed25519, without a passphrase. Add one after you save it with ssh-keygen -p, so the file is useless to anyone who copies it.",
+		},
+		Steps: []string{
+			"Type a comment, such as you@laptop, so you can tell your keys apart (optional).",
+			"Download the private key as ~/.ssh/id_ed25519 and the public key as id_ed25519.pub.",
+			"Add the public key to GitHub or a server, and give the private key a passphrase with ssh-keygen -p.",
+		},
+		FAQ: []faq{
+			{"Is it safe to make an SSH key in a browser?", "Here the key is made by the same Web Crypto that protects your banking sites, on your device, and it is never sent anywhere. If you would rather not trust any web page, run ssh-keygen -t ed25519 in a terminal: the result is the same kind of key."},
+			{"How do I add the key to GitHub?", "Copy the public key, then in GitHub open Settings, SSH and GPG keys, New SSH key, and paste it. Never paste the private key anywhere."},
+			{"Why do I get \"permissions are too open\"?", "ssh refuses a private key that others can read. Run chmod 600 ~/.ssh/id_ed25519."},
+			{"Does it make RSA keys?", "Not yet. Ed25519 works with GitHub, GitLab and any OpenSSH from 2014 on. Very old servers may still need RSA: use ssh-keygen -t rsa -b 4096 for those."},
+			{"Are my keys sent anywhere?", private},
+		},
+	},
+	"certificate": {
+		About: []string{
+			"Paste an SSL/TLS certificate in PEM format, the text that starts with -----BEGIN CERTIFICATE-----, to see who it is for, who issued it, when it expires and which domain names (SANs) it covers. Paste a whole chain and each certificate is shown in order.",
+			"It also shows the key type and size, the signature algorithm, the serial number, the key usage, whether it can issue other certificates, and the SHA-256 and SHA-1 fingerprints, in the same form openssl prints them.",
+			"Expired and not yet valid certificates, SHA-1 or MD5 signatures and RSA keys under 2048 bits are flagged. You can also open a .pem, .crt or .cer file, as text or binary (DER).",
+		},
+		Steps: []string{
+			"Paste the certificate or chain, or open the file.",
+			"Check the names, issuer and expiry at the top, and any warnings.",
+			"Open Fingerprints and usage for the serial, fingerprints and key usage.",
+		},
+		FAQ: []faq{
+			{"How do I get a site's certificate?", "In a terminal, run openssl s_client -connect example.com:443 -showcerts and paste the BEGIN/END CERTIFICATE blocks. Browsers can also export it from the padlock menu."},
+			{"What is a SAN?", "The Subject Alternative Name lists every domain name the certificate is valid for. Browsers check this list, not the Common Name (CN)."},
+			{"How do I check when a certificate expires?", "Paste it and read Valid until: it shows the date and how many days are left, or how long ago it expired."},
+			{"Is it safe to paste a certificate?", "Yes, a certificate is public: every site sends it to every visitor. It is read on your device and not kept after you close the tab. Never paste the private key: this tool refuses one."},
+			{"Is my input sent anywhere?", private},
 		},
 	},
 	"hash": {

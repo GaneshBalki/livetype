@@ -923,3 +923,46 @@ TwdBbGfOXz6w9DKeyX/4ARcTQLT0TDl890bk
   console.log('bits and ids ok');
 }
 
+
+// 4.15: byte sizes, SSH keys (checked against ssh-keygen), certificates (checked against openssl), JWT signing
+{
+  const C = await import('../js/toolcore.js');
+  assert.equal(C.parseBytes('1,048,576').bytes, 1048576);
+  assert.equal(C.parseBytes('1.5 GB').bytes, 1.5e9);
+  assert.equal(C.parseBytes('1.5 GB', true).bytes, 1.5 * 1024 ** 3);
+  assert.equal(C.parseBytes('2 MiB').bytes, 2097152);
+  assert.equal(C.parseBytes('100 Mbit').bytes, 12.5e6);
+  assert.equal(C.parseBytes('8 Kb').bytes, 1000); // capital prefix + lowercase b = bits
+  assert.equal(C.parseBytes('8 kb').bytes, 8000);
+  assert.equal(C.parseBytes('ten GB'), null);
+  assert.equal(C.humanBytes(1e12, true), '931.32 GiB');
+  assert.deepEqual(C.byteSizes(1536).iec.slice(0, 3), [['B', '1536'], ['KiB', '1.5'], ['MiB', '0.00146484375']]);
+  const seed = new Uint8Array(32).map((_, i) => i + 1);
+  const pk8 = new Uint8Array([0x30, 0x2e, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 4, 0x22, 4, 0x20, ...seed]);
+  const pub = C.b64bytes((await crypto.subtle.exportKey('jwk', await crypto.subtle.importKey('pkcs8', pk8, { name: 'Ed25519' }, true, ['sign']))).x);
+  const k = await C.sshEd25519(seed, pub, 'test@devshire', new Uint8Array([1, 2, 3, 4]));
+  assert.equal(k.publicKey, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHm1Vi6P5lT5QHixEuipi6eQH4U65pW+1+DjkQutBJZk test@devshire');
+  assert.equal(k.fingerprint, 'SHA256:eVkCKHnc5RjanBduU2vmOecbFl3M9wOgHdk24INJytY');
+  assert.match(k.privateKey, /^-----BEGIN OPENSSH PRIVATE KEY-----\n(?:[A-Za-z0-9+/=]{1,70}\n)+-----END OPENSSH PRIVATE KEY-----\n$/);
+  const pem = "-----BEGIN CERTIFICATE-----\nMIIBuzCCAWCgAwIBAgIJAJlSkLbHvWRyMAoGCCqGSM49BAMCMEMxCzAJBgNVBAYT\nAklOMRUwEwYDVQQKDAxFeGFtcGxlIExhYnMxHTAbBgNVBAMMFEV4YW1wbGUgTGFi\ncyBSb290IENBMB4XDTI2MTIwNzA5NTM1OFoXDTMxMTIwNjA5NTM1OFowGzEZMBcG\nA1UEAwwQc2hvcC5leGFtcGxlLmNvbTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBLozkJsN5uPPEmaSYYSwcUVcOTrJAU0lw8xhacuuHtNJ9A+DAxTV2xhH+wtprjrr\nr3h934XQ99rSFIlbbU5tmx2jZTBjMDEGA1UdEQQqMCiCEHNob3AuZXhhbXBsZS5j\nb22CFHd3dy5zaG9wLmV4YW1wbGUuY29tMBMGA1UdJQQMMAoGCCsGAQUFBwMBMA4G\nA1UdDwEB/wQEAwIHgDAJBgNVHRMEAjAAMAoGCCqGSM49BAMCA0kAMEYCIQDTBWc4\n2IVgjFG4fpgrIV8ZGStaPfurQWhZT/ks8YKcUAIhAMQ4HCbKywSiF7JSEX8O/7ON\nVtLCTCrfGNNEPf/q5O0h\n-----END CERTIFICATE-----\n";
+  const [c] = await C.certsFromText(pem);
+  assert.equal(c.sha256, '8F:D3:B5:66:33:B8:C1:DF:22:DB:A1:DD:13:22:D7:BD:8A:20:52:E2:E2:13:57:E3:9E:E0:5C:AE:31:60:74:E1');
+  assert.equal(c.serial, '99:52:90:B6:C7:BD:64:72');
+  assert.equal(c.notAfter.toISOString(), '2031-12-06T09:53:58.000Z');
+  assert.equal(c.subject.text, 'CN=shop.example.com');
+  assert.equal(c.issuer.text, 'C=IN, O=Example Labs, CN=Example Labs Root CA');
+  assert.deepEqual(c.san, ['shop.example.com', 'www.shop.example.com']);
+  assert.deepEqual(c.key, { type: 'EC P-256', size: 256 });
+  assert.deepEqual([c.keyUsage, c.extKeyUsage, c.ca, c.selfSigned], [['Digital signature'], ['TLS server'], false, false]);
+  assert.deepEqual(C.certWarnings(c, Date.UTC(2032, 0, 1)), ['Expired: browsers and clients will refuse it.']);
+  await assert.rejects(C.certsFromText('-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----'), /private key/);
+  await assert.rejects(C.certsFromText('-----BEGIN CERTIFICATE-----\nMIIBAAAA\n-----END CERTIFICATE-----'), /not a readable/);
+  const j = await C.jwtSign('HS256', '{"kid":"a","alg":"none"}', '{"sub":"1"}', 'k'.repeat(32));
+  assert.deepEqual(C.jwtDecode(j.token).header, { alg: 'HS256', typ: 'JWT', kid: 'a' });
+  assert.equal((await C.jwtVerify(j.token, 'k'.repeat(32))).ok, true);
+  assert.equal(j.weak, '');
+  assert.match((await C.jwtSign('HS512', '', '{}', 'short')).weak, /needs at least 64/);
+  await assert.rejects(C.jwtSign('HS256', '', '[1]', 'x'), /JSON object/);
+  await assert.rejects(C.jwtSign('RS256', '', '{}', 'x'), /supports HS256/);
+  console.log('keys, certificates and sizes ok');
+}

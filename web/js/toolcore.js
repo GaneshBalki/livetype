@@ -3146,3 +3146,216 @@ export function redactSecrets(text) {
   }
   return { text, found: [...found].map(([name, n]) => (n > 1 ? `${n} × ${name}` : name)) };
 }
+
+// ---- Byte sizes ----
+const BYTE_SI = ['B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB'], BYTE_IEC = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
+const BYTE_PRE = 'kmgtpe';
+// parseBytes reads "1.5 GB", "512 MiB", "100 Mbit" or a plain number of bytes into {bytes, read}.
+// kB/MB/GB count in 1000s unless binary is set (the way Windows shows sizes); KiB/MiB always count in 1024s.
+// A lowercase b after a capital prefix (Mb, Gb) or the words bit/bps mean bits, so they are divided by 8.
+export function parseBytes(s, binary = false) {
+  const m = /^([0-9]*\.?[0-9]+(?:e[+-]?\d+)?)\s*(?:([kKmMgGtTpPeE])(i?))?\s*(bytes?|bits?|bps|b)?$/i.exec(s.trim().replace(/(\d)[,_ ](?=\d{3}\b)/g, '$1'));
+  if (!m) return null;
+  const [, num, pre = '', i, unit = ''] = m;
+  const bits = /^bit|^bps/i.test(unit) || (unit === 'b' && pre && pre === pre.toUpperCase());
+  const p = pre ? BYTE_PRE.indexOf(pre.toLowerCase()) + 1 : 0, base = i || binary ? 1024 : 1000;
+  const bytes = (+num * base ** p) / (bits ? 8 : 1);
+  if (!Number.isFinite(bytes)) return null;
+  const name = (p ? (base === 1024 ? ['kibi', 'mebi', 'gibi', 'tebi', 'pebi', 'exbi'] : ['kilo', 'mega', 'giga', 'tera', 'peta', 'exa'])[p - 1] : '') + (bits ? 'bits' : 'bytes');
+  return { bytes, read: p ? `${name} (${base}${p > 1 ? '^' + p : ''} ${bits ? 'bits' : 'bytes'} each)` : name };
+}
+const sig = (x) => (x && Math.abs(x) < 1e-3 ? x.toExponential(3).replace(/\.?0+e/, 'e') : String(+x.toPrecision(12)));
+// byteSizes lists one size in every unit: decimal (1000s), binary (1024s) and bits.
+export function byteSizes(bytes) {
+  return {
+    si: BYTE_SI.map((u, i) => [u, sig(bytes / 1000 ** i)]),
+    iec: BYTE_IEC.map((u, i) => [u, sig(bytes / 1024 ** i)]),
+    bits: ['bit', 'kbit', 'Mbit', 'Gbit', 'Tbit'].map((u, i) => [u, sig((bytes * 8) / 1000 ** i)]),
+  };
+}
+// humanBytes picks the biggest unit that keeps the number at 1 or more: 1536 → "1.5 KiB" (binary) or "1.54 kB".
+export function humanBytes(bytes, binary) {
+  const base = binary ? 1024 : 1000, units = binary ? BYTE_IEC : BYTE_SI;
+  let p = 0;
+  while (p < units.length - 1 && Math.abs(bytes) >= base ** (p + 1)) p++;
+  return `${+(bytes / base ** p).toFixed(2)} ${units[p]}`;
+}
+
+// ---- SSH keys (Ed25519, made by WebCrypto on this device) ----
+const u32 = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const sshStr = (v) => { const u = typeof v === 'string' ? new TextEncoder().encode(v) : v; return [...u32(u.length), ...u]; };
+const b64s = (u8) => btoa(Array.from(u8, (c) => String.fromCharCode(c)).join(''));
+// sshEd25519 writes an Ed25519 key pair the way `ssh-keygen -t ed25519 -N ""` does: the public key line,
+// the unencrypted OpenSSH private key file and the SHA256 fingerprint. check is the file's random check number.
+export async function sshEd25519(seed, pub, comment = '', check = crypto.getRandomValues(new Uint8Array(4))) {
+  const blob = new Uint8Array(sshStr('ssh-ed25519').concat(sshStr(pub)));
+  const priv = [...check, ...check, ...sshStr('ssh-ed25519'), ...sshStr(pub), ...sshStr(new Uint8Array([...seed, ...pub])), ...sshStr(comment)];
+  for (let i = 1; priv.length % 8; i++) priv.push(i);
+  const file = new Uint8Array([...new TextEncoder().encode('openssh-key-v1\0'), ...sshStr('none'), ...sshStr('none'), ...sshStr(''),
+    ...u32(1), ...sshStr(blob), ...sshStr(new Uint8Array(priv))]);
+  const fp = b64s(new Uint8Array(await crypto.subtle.digest('SHA-256', blob))).replace(/=+$/, '');
+  return {
+    publicKey: 'ssh-ed25519 ' + b64s(blob) + (comment ? ' ' + comment : ''),
+    privateKey: `-----BEGIN OPENSSH PRIVATE KEY-----\n${b64s(file).replace(/.{1,70}/g, '$&\n')}-----END OPENSSH PRIVATE KEY-----\n`,
+    fingerprint: 'SHA256:' + fp,
+  };
+}
+// sshKeygen makes a new Ed25519 key pair. ponytail: Ed25519 only; RSA (still asked for by old servers) can be added with RSASSA-PKCS1 keys.
+export async function sshKeygen(comment = '') {
+  const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+  const seed = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey)).slice(-32);
+  return sshEd25519(seed, pub, comment.replace(/[\r\n]+/g, ' ').trim());
+}
+
+// ---- X.509 certificates ----
+const OID = {
+  '2.5.4.3': 'CN', '2.5.4.6': 'C', '2.5.4.7': 'L', '2.5.4.8': 'ST', '2.5.4.10': 'O', '2.5.4.11': 'OU', '2.5.4.5': 'serialNumber',
+  '1.2.840.113549.1.9.1': 'emailAddress', '0.9.2342.19200300.100.1.25': 'DC', '2.5.4.97': 'organizationIdentifier',
+  '1.2.840.113549.1.1.4': 'MD5 with RSA', '1.2.840.113549.1.1.5': 'SHA-1 with RSA', '1.2.840.113549.1.1.11': 'SHA-256 with RSA',
+  '1.2.840.113549.1.1.12': 'SHA-384 with RSA', '1.2.840.113549.1.1.13': 'SHA-512 with RSA', '1.2.840.113549.1.1.10': 'RSA-PSS',
+  '1.2.840.10045.4.1': 'ECDSA with SHA-1', '1.2.840.10045.4.3.2': 'ECDSA with SHA-256', '1.2.840.10045.4.3.3': 'ECDSA with SHA-384',
+  '1.2.840.10045.4.3.4': 'ECDSA with SHA-512', '1.3.101.112': 'Ed25519', '1.3.101.113': 'Ed448',
+  '1.2.840.113549.1.1.1': 'RSA', '1.2.840.10045.2.1': 'EC', '1.2.840.10045.3.1.7': 'P-256', '1.3.132.0.34': 'P-384', '1.3.132.0.35': 'P-521',
+  '1.3.6.1.5.5.7.3.1': 'TLS server', '1.3.6.1.5.5.7.3.2': 'TLS client', '1.3.6.1.5.5.7.3.3': 'Code signing',
+  '1.3.6.1.5.5.7.3.4': 'Email', '1.3.6.1.5.5.7.3.8': 'Time stamping', '1.3.6.1.5.5.7.3.9': 'OCSP signing',
+};
+const KEY_USAGE = ['Digital signature', 'Non-repudiation', 'Key encipherment', 'Data encipherment', 'Key agreement', 'Certificate signing', 'CRL signing', 'Encipher only', 'Decipher only'];
+const BAD_CERT = 'This is not a readable X.509 certificate: it is damaged or cut short.';
+// kids lists the DER elements inside el, and throws when one runs past its parent.
+function kids(b, el) {
+  const out = [];
+  for (let i = el.start; i < el.end;) {
+    const k = der(b, i);
+    if (k.tag === undefined || k.end > el.end) throw new Error(BAD_CERT);
+    out.push(k); i = k.end;
+  }
+  return out;
+}
+function oidOf(b, el) {
+  const out = [];
+  for (let i = el.start, v = 0; i < el.end; i++) { v = v * 128 + (b[i] & 127); if (!(b[i] & 128)) { out.push(v); v = 0; } }
+  const f = out.shift();
+  return [f < 80 ? Math.floor(f / 40) : 2, f < 80 ? f % 40 : f - 80, ...out].join('.');
+}
+function asnText(b, el) {
+  const v = b.subarray(el.start, el.end);
+  if (el.tag === 0x1e) return new TextDecoder('utf-16be').decode(v);
+  return el.tag === 0x14 ? String.fromCharCode(...v) : new TextDecoder().decode(v);
+}
+function asnTime(b, el) {
+  let t = asnText(b, el);
+  if (el.tag === 0x17) t = (+t.slice(0, 2) >= 50 ? '19' : '20') + t;
+  const m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?Z$/.exec(t);
+  if (!m) throw new Error(BAD_CERT);
+  return new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)));
+}
+const hexColons = (u8) => Array.from(u8, (x) => x.toString(16).padStart(2, '0').toUpperCase()).join(':');
+function certName(b, el) {
+  const parts = [];
+  for (const set of kids(b, el)) for (const atv of kids(b, set)) {
+    const [o, v] = kids(b, atv);
+    const id = oidOf(b, o);
+    parts.push([OID[id] || id, asnText(b, v)]);
+  }
+  return { parts, text: parts.map(([k, v]) => `${k}=${v}`).join(', ') };
+}
+function certKey(b, spki) {
+  const [alg, bits] = kids(b, spki);
+  const [a, param] = kids(b, alg);
+  const type = OID[oidOf(b, a)] || oidOf(b, a);
+  if (type === 'RSA') {
+    const [n] = kids(b, der(b, bits.start + 1));
+    let i = n.start;
+    while (i < n.end && b[i] === 0) i++;
+    return { type, size: (n.end - i) * 8 - Math.clz32(b[i]) + 24 };
+  }
+  if (type === 'EC' && param?.tag === 6) { const c = OID[oidOf(b, param)] || oidOf(b, param); return { type: 'EC ' + c, size: { 'P-256': 256, 'P-384': 384, 'P-521': 521 }[c] }; }
+  return { type, size: { Ed25519: 256, Ed448: 456 }[type] };
+}
+function certExts(b, el, c) {
+  for (const ext of kids(b, kids(b, el)[0])) {
+    const k = kids(b, ext), id = oidOf(b, k[0]), val = der(b, k[k.length - 1].start);
+    if (id === '2.5.29.17') {
+      for (const g of kids(b, val)) {
+        const v = b.subarray(g.start, g.end);
+        if (g.tag === 0x82 || g.tag === 0x81 || g.tag === 0x86) c.san.push(new TextDecoder().decode(v));
+        else if (g.tag === 0x87) c.san.push(v.length === 4 ? v.join('.') : new URL('http://[' + Array.from({ length: 8 }, (_, j) => ((v[2 * j] << 8) | v[2 * j + 1]).toString(16)).join(':') + ']').hostname.slice(1, -1));
+      }
+    } else if (id === '2.5.29.15') {
+      const v = b.subarray(val.start + 1, val.end);
+      c.keyUsage = KEY_USAGE.filter((_, j) => v[j >> 3] & (0x80 >> (j & 7)));
+    } else if (id === '2.5.29.37') c.extKeyUsage = kids(b, val).map((o) => OID[oidOf(b, o)] || oidOf(b, o));
+    else if (id === '2.5.29.19') {
+      const v = kids(b, val);
+      c.ca = !!(v[0]?.tag === 1 && b[v[0].start]);
+      const pl = v.find((x) => x.tag === 2);
+      if (pl) c.pathLen = b[pl.start];
+    }
+  }
+}
+// certParse reads one DER certificate into plain fields, with SHA-256 and SHA-1 fingerprints.
+export async function certParse(b) {
+  const cert = der(b, 0);
+  if (cert.tag !== 0x30 || cert.end > b.length) throw new Error(BAD_CERT);
+  const [tbs, sigAlg] = kids(b, cert);
+  const t = kids(b, tbs);
+  let i = 0, version = 1;
+  if (t[0].tag === 0xa0) { version = b[kids(b, t[0])[0].start] + 1; i++; }
+  const serial = t[i++], issuer = certName(b, t[i + 1]), validity = kids(b, t[i + 2]), subject = certName(b, t[i + 3]), spki = t[i + 4];
+  const c = {
+    version, serial: hexColons(b.subarray(serial.start + (b[serial.start] === 0 && serial.end - serial.start > 1 ? 1 : 0), serial.end)), issuer, subject,
+    notBefore: asnTime(b, validity[0]), notAfter: asnTime(b, validity[1]),
+    sigAlg: OID[oidOf(b, kids(b, sigAlg)[0])] || oidOf(b, kids(b, sigAlg)[0]),
+    key: certKey(b, spki), san: [], keyUsage: [], extKeyUsage: [], ca: false,
+  };
+  const ext = t.slice(i + 5).find((x) => x.tag === 0xa3);
+  if (ext) certExts(b, ext, c);
+  c.selfSigned = c.issuer.text === c.subject.text;
+  const der8 = b.slice(0, cert.end);
+  c.sha256 = hexColons(new Uint8Array(await crypto.subtle.digest('SHA-256', der8)));
+  c.sha1 = hexColons(new Uint8Array(await crypto.subtle.digest('SHA-1', der8)));
+  return c;
+}
+// certsFromText finds every certificate in pasted PEM (a whole chain is fine) or bare Base64.
+// Private keys are refused with a warning so they are not read at all.
+export async function certsFromText(s) {
+  const blocks = [...s.matchAll(/-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/g)];
+  if (blocks.some((m) => /PRIVATE/.test(m[1]))) throw new Error('This is a private key. A certificate never needs it: paste only the CERTIFICATE block, and never paste a real private key into any website.');
+  const certs = blocks.filter((m) => /^(X509 |TRUSTED )?CERTIFICATE$/.test(m[1]));
+  if (blocks.length && !certs.length) throw new Error(`This is a "${blocks[0][1]}" block. Paste a CERTIFICATE block.`);
+  const bodies = certs.length ? certs.map((m) => m[2]) : [s];
+  return Promise.all(bodies.map((x) => { let b; try { b = b64bytes(x); } catch { throw new Error(BAD_CERT); } return certParse(b); }));
+}
+// certWarnings lists problems worth knowing at a glance. They are never hidden.
+export function certWarnings(c, now = Date.now()) {
+  const w = [];
+  if (c.notAfter < now) w.push('Expired: browsers and clients will refuse it.');
+  else if (c.notBefore > now) w.push('Not valid yet: its start date is in the future.');
+  if (/SHA-1|MD5/.test(c.sigAlg)) w.push(`Signed with ${c.sigAlg}, which is broken. Browsers no longer trust it.`);
+  if (c.key.type === 'RSA' && c.key.size < 2048) w.push(`The RSA key is only ${c.key.size} bits. Use 2048 or more.`);
+  return w;
+}
+
+// ---- JWT signing (HMAC only; the secret stays on this device) ----
+// jwtSign makes an HS256/384/512 token from header and payload JSON text. alg and typ are set for you.
+// Returns {token, weak} where weak warns when the secret is shorter than the hash (RFC 7518 §3.2).
+export async function jwtSign(alg, headerText, payloadText, secret, enc = 'text') {
+  const m = /^HS(256|384|512)$/.exec(alg);
+  if (!m) throw new Error('Signing here supports HS256, HS384 and HS512.');
+  const obj = (txt, what) => {
+    let v;
+    try { v = JSON.parse(txt); } catch (e) { throw new Error(`The ${what} is not valid JSON: ${e.message}`); }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`The ${what} must be a JSON object, like {"sub": "123"}.`);
+    return v;
+  };
+  const header = { alg, typ: 'JWT', ...obj(headerText.trim() || '{}', 'header'), alg };
+  const payload = obj(payloadText, 'payload');
+  const key = enc === 'text' ? new TextEncoder().encode(secret.replace(/\r?\n$/, '')) : keyBytes(secret, enc);
+  if (!key.length) throw new Error('Type a secret to sign with.');
+  const part = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
+  const data = part(header) + '.' + part(payload);
+  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-' + m[1] }, false, ['sign']);
+  const token = data + '.' + b64u(new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(data))));
+  return { token, weak: key.length < m[1] / 8 ? `This secret is ${key.length} bytes. ${alg} needs at least ${m[1] / 8} random bytes to be safe; fine for tests only.` : '' };
+}

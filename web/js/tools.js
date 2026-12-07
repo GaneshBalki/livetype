@@ -3,7 +3,7 @@
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile, startLive } from './common.js';
 import { codeView, paint, codeHtml } from './code.js';
-import { jsonFormat, jsonParse, jsonText, jsonDiff, jsonPatch, jsonLines, jsonView, jsonRepair, errorSnippet, pathJoin, cronParse, cronNext, cronAs, CRON_DIALECTS, jsonToCsv, csvToJson, csvRows, b64encode, b64bytes, bytesB64, dataUri, b64notes, sniff, hexDump, bytesText, urlEncode, urlDecode, urlParts, urlLayers, urlWithParams, URL_STYLES, jwtDecode, jwtVerify, jwtWarnings, JWT_CLAIMS, parseTime, relative, timeFormats, timeFinds, timeAnnotate, zoneStamp, regexRun, regexExplain, regexPort, regexCode, regexPaste, packLink, unpackLink, CASES, convertCase, textStats, mdToHtml, HASHES, CHECKSUMS, hashBytes, hmacHex, keyBytes, hashHex, hexToB64, uuid7, uuidInfo, uuid5, UUID_NS, ulid, uuidToUlid, ulidToUuid, parseRequest, redactReq, CURL_LANGS, sqlFormat, sqlCheck, SQL_DIALECTS, openTool, password, passwordStrength, passphrase, passphraseStrength, pin, pinStrength, PW_SETS, contrast, colorRead, colorInfo, colorShades, blend, jsonToTs, baseParse, baseFormat, intBits, floatBits, floatFromBits, FLOATS, tzValid, tzFind, tzOption, tzCity, tzName, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, tzSearchNames, TZ_ALSO, tzNextChange, tzBest, gcalUrl, outlookUrl, icsEvent } from './toolcore.js';
+import { parseBytes, byteSizes, humanBytes, sshKeygen, certsFromText, certWarnings, jwtSign, jsonFormat, jsonParse, jsonText, jsonDiff, jsonPatch, jsonLines, jsonView, jsonRepair, errorSnippet, pathJoin, cronParse, cronNext, cronAs, CRON_DIALECTS, jsonToCsv, csvToJson, csvRows, b64encode, b64bytes, bytesB64, dataUri, b64notes, sniff, hexDump, bytesText, urlEncode, urlDecode, urlParts, urlLayers, urlWithParams, URL_STYLES, jwtDecode, jwtVerify, jwtWarnings, JWT_CLAIMS, parseTime, relative, timeFormats, timeFinds, timeAnnotate, zoneStamp, regexRun, regexExplain, regexPort, regexCode, regexPaste, packLink, unpackLink, CASES, convertCase, textStats, mdToHtml, HASHES, CHECKSUMS, hashBytes, hmacHex, keyBytes, hashHex, hexToB64, uuid7, uuidInfo, uuid5, UUID_NS, ulid, uuidToUlid, ulidToUuid, parseRequest, redactReq, CURL_LANGS, sqlFormat, sqlCheck, SQL_DIALECTS, openTool, password, passwordStrength, passphrase, passphraseStrength, pin, pinStrength, PW_SETS, contrast, colorRead, colorInfo, colorShades, blend, jsonToTs, baseParse, baseFormat, intBits, floatBits, floatFromBits, FLOATS, tzValid, tzFind, tzOption, tzCity, tzName, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, tzSearchNames, TZ_ALSO, tzNextChange, tzBest, gcalUrl, outlookUrl, icsEvent } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -385,8 +385,9 @@ function jsonTree(value, onPick, openAll = false) {
 }
 
 // ---- saved state (per tab) ----
-// Tokens, hash input and Base64 text often hold secrets: keep only their settings, never the text.
-const keep = (s) => { if (!['jwt', 'hash', 'base64'].includes(id)) return s; const { text, ...rest } = s; return rest; };
+// Tokens, hash input and Base64 text often hold secrets (and a certificate box may get a private key
+// pasted by mistake): keep only their settings, never the text.
+const keep = (s) => { if (!['jwt', 'hash', 'base64', 'certificate'].includes(id)) return s; const { text, ...rest } = s; return rest; };
 const saved = (() => { try { return keep(JSON.parse(sessionStorage.getItem(KEY)) || {}); } catch { return {}; } })();
 const save = (s) => { try { sessionStorage.setItem(KEY, JSON.stringify(keep(s))); } catch { /* full or blocked */ } };
 const debounce = (fn, ms = 150) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
@@ -1068,6 +1069,45 @@ const TOOLS = {
       h('div', 'tl-two', box('Header', head.el, copyBtn(() => head.text)), box('Payload', pay.el, toJson(() => pay.text), copyBtn(() => pay.text))),
       fold('Verify signature', h('div', 'tl-pad', key, result), encSeg), claims,
     );
+    // Create: sign a new HS256/384/512 token here. The secret and the new token are never saved or shared.
+    const dec = [...root.children], top = dec.shift();
+    const now = Math.floor(Date.now() / 1000);
+    const payload = area('Payload (JSON)', 7);
+    payload.value = JSON.stringify({ sub: 'user_42', name: 'Asha', role: 'editor', iat: now, exp: now + 3600 }, null, 2);
+    const secret = h('input', 'tl-field tl-mono');
+    secret.placeholder = 'Secret to sign with (a test secret is safest). It is never saved.';
+    secret.setAttribute('aria-label', 'Secret'); secret.autocomplete = 'off'; secret.spellcheck = false;
+    const tok = out(), weak = h('p', 'd-info');
+    let senc = 'text', sseq = 0;
+    const sign = async () => {
+      const n = ++sseq;
+      weak.hidden = true;
+      if (!secret.value) return tok.empty('Type a secret above to sign the token.');
+      try {
+        const r = await jwtSign(s.calg, '', payload.value, secret.value, senc);
+        if (n !== sseq) return;
+        tok.set(r.token); weak.textContent = r.weak; weak.hidden = !r.weak;
+      } catch (e) { if (n === sseq) tok.error(e.message); }
+    };
+    if (!['HS256', 'HS384', 'HS512'].includes(s.calg)) s.calg = 'HS256';
+    const mk = [
+      box('Payload', payload, seg([['HS256', 'HS256'], ['HS384', 'HS384'], ['HS512', 'HS512']], s.calg, (v) => { s.calg = v; save(s); sign(); }, 'Algorithm')),
+      box('Secret', h('div', 'tl-pad', secret), seg([['text', 'Text'], ['base64', 'Base64URL']], 'text', (v) => { senc = v; sign(); }, 'Secret format')),
+      weak,
+      box('Signed token', tok.el, button('Decode it', () => { if (!tok.text) return toast('Nothing to decode yet.'); input.value = tok.text; mode.children[0].click(); run(); }), copyBtn(() => tok.text)),
+    ];
+    payload.addEventListener('input', debounce(sign)); secret.addEventListener('input', debounce(sign));
+    const show = (m) => {
+      s.mode = m; save(s);
+      for (const e of dec) e.hidden = m !== 'decode';
+      for (const e of mk) e.hidden = m === 'decode';
+      for (const b of top.querySelectorAll('button:not(.seg button)')) b.hidden = m !== 'decode';
+      if (m === 'create') sign();
+    };
+    const mode = seg([['decode', 'Decode'], ['create', 'Create']], s.mode === 'create' ? 'create' : 'decode', show, 'Mode');
+    top.prepend(mode);
+    root.append(...mk);
+    show(s.mode === 'create' ? 'create' : 'decode');
     run();
   },
 
@@ -2055,6 +2095,110 @@ const TOOLS = {
     );
     run();
   },
+  'byte-size'() {
+    const s = { text: '', binary: false, ...saved };
+    const input = h('input', 'tl-field tl-mono'); input.value = s.text; input.spellcheck = false;
+    input.placeholder = 'e.g. 1.5 GB, 512 MiB, 100 Mbit or 1048576';
+    input.setAttribute('aria-label', 'Size');
+    const read = h('p', 'tl-note'), res = h('div');
+    const run = () => {
+      s.text = input.value; save(s);
+      const t = s.text.trim(), r = t && parseBytes(t, s.binary);
+      read.hidden = !r;
+      if (!r) return res.replaceChildren(emptyNote(t ? "That isn't a size this page can read. Try 1.5 GB, 512 MiB or 100 Mbit." : 'Type a size, with or without a unit. It appears here in every unit.'));
+      read.textContent = `Read as ${r.read}. That is ${humanBytes(r.bytes, false)}, or ${humanBytes(r.bytes, true)} in binary units.`;
+      const z = byteSizes(r.bytes);
+      res.replaceChildren(h('div', 'tl-two', box('Decimal, 1000s (disks, networks, macOS)', rows(z.si)), box('Binary, 1024s (memory, Windows)', rows(z.iec))), fold('Bits (network speeds)', rows(z.bits)));
+    };
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(grow(), example(() => { input.value = '1 TB'; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      box('Size', h('div', 'tl-pad', input), check('Read KB, MB, GB as 1024s', s.binary, (v) => { s.binary = v; run(); })), read, res,
+    );
+    run();
+  },
+
+  'ssh-key'() {
+    // Keys are made on this device by WebCrypto. They are never saved, sent, or put in the address bar.
+    const comment = h('input', 'tl-field');
+    comment.placeholder = 'Comment, e.g. you@laptop (optional)';
+    comment.setAttribute('aria-label', 'Comment');
+    const pub = out(), priv = out(), fp = h('div');
+    const dl = (o, name) => button('Download', () => { if (o.text) saveFile(new Blob([o.text], { type: 'text/plain' }), name); else toast('Nothing to download yet.'); });
+    let seq = 0;
+    const make = async () => {
+      const n = ++seq;
+      try {
+        const k = await sshKeygen(comment.value);
+        if (n !== seq) return;
+        pub.set(k.publicKey); priv.set(k.privateKey);
+        fp.replaceChildren(rows([['Fingerprint', k.fingerprint, 'what ssh and GitHub show for this key']]));
+      } catch (e) {
+        pub.error(e.name === 'NotSupportedError' ? "This browser can't make Ed25519 keys yet. Update it, or run ssh-keygen -t ed25519 in a terminal." : e.message);
+        priv.empty(''); fp.replaceChildren();
+      }
+    };
+    comment.addEventListener('input', debounce(make, 400));
+    const how = h('pre', 'tl-pre', 'Save the private key as ~/.ssh/id_ed25519, then:\n  chmod 600 ~/.ssh/id_ed25519\n  ssh-add ~/.ssh/id_ed25519\n\nAdd a passphrase (recommended):\n  ssh-keygen -p -f ~/.ssh/id_ed25519\n\nPut the public key on a server:\n  ssh-copy-id -i ~/.ssh/id_ed25519.pub user@host\nor paste it into GitHub: Settings → SSH and GPG keys.');
+    root.append(
+      bar(comment, button('New key', make, 'primary sm')),
+      h('p', 'tl-note', 'Ed25519 keys are made on this device. They are never saved or uploaded, and they are gone when you close the tab, so download the private key first.'),
+      box('Public key (safe to share)', pub.el, dl(pub, 'id_ed25519.pub'), copyBtn(() => pub.text)),
+      box('Private key (keep it secret)', priv.el, dl(priv, 'id_ed25519'), copyBtn(() => priv.text)),
+      fp, fold('How to use it', how),
+    );
+    make();
+  },
+
+  certificate() {
+    const s = { text: '', ...saved };
+    const input = area('Paste a certificate (-----BEGIN CERTIFICATE-----). A whole chain works too.', 8);
+    input.value = s.text;
+    const res = h('div');
+    let seq = 0;
+    const card = (c, i, n) => {
+      const now = Date.now(), days = Math.ceil((c.notAfter - now) / 864e5);
+      const role = c.selfSigned ? 'self-signed' : c.ca ? 'issuer (CA)' : '';
+      return h('div', '',
+        ...certWarnings(c, now).map((w) => h('p', 'd-info', w)),
+        box((n > 1 ? `Certificate ${i + 1} of ${n}` : 'Certificate') + (role ? ` · ${role}` : ''), rows([
+          ['Subject', c.subject.text],
+          ['Issued by', c.issuer.text],
+          ['Valid until', c.notAfter.toLocaleString(), c.notAfter < now ? 'expired ' + relative(c.notAfter, now) : `${days} day${pl(days)} left`],
+          ['Valid from', c.notBefore.toLocaleString()],
+          ['Names (SAN)', c.san.join(', '), c.san.length ? '' : 'none'],
+          ['Key', c.key.type + (c.key.size ? ` · ${c.key.size} bits` : '')],
+        ])),
+        fold('Fingerprints and usage', rows([
+          ['SHA-256 fingerprint', c.sha256], ['SHA-1 fingerprint', c.sha1], ['Serial number', c.serial],
+          ['Signature', c.sigAlg], ['Key usage', [...c.keyUsage, ...c.extKeyUsage].join(', '), c.keyUsage.length + c.extKeyUsage.length ? '' : 'not limited'],
+          ['Can issue certificates', c.ca ? 'Yes' : 'No', c.ca && c.pathLen != null ? `up to ${c.pathLen} more level${pl(c.pathLen)} below it` : ''],
+          ['Version', 'X.509 v' + c.version],
+        ])));
+    };
+    const run = async () => {
+      s.text = input.value; save(s);
+      const n = ++seq;
+      if (!s.text.trim()) return res.replaceChildren(emptyNote('The certificate details appear here: who it is for, who issued it, and when it expires.'));
+      try {
+        const certs = await certsFromText(s.text);
+        if (n === seq) res.replaceChildren(...certs.map((c, i) => card(c, i, certs.length)));
+      } catch (e) { if (n === seq) res.replaceChildren(h('p', 'd-info', e.message)); }
+    };
+    input.addEventListener('input', debounce(run));
+    // A binary (DER) .cer/.crt file is turned into PEM text so it shows in the box like a pasted one.
+    const open = fileBtn(input, async (f) => {
+      const b = new Uint8Array(await f.arrayBuffer());
+      input.value = b[0] === 0x30 ? `-----BEGIN CERTIFICATE-----\n${btoa(Array.from(b, (x) => String.fromCharCode(x)).join('')).replace(/.{1,64}/g, '$&\n')}-----END CERTIFICATE-----\n` : new TextDecoder().decode(b);
+      run();
+    });
+    root.append(
+      bar(grow(), open, example(() => { input.value = EXAMPLE_CERT; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('p', 'tl-note', 'Read on this device; nothing is uploaded. A certificate is public, but never paste its private key anywhere.'),
+      box('Certificate', input), res,
+    );
+    run();
+  },
 };
 
 const size = (t) => bytesText(new TextEncoder().encode(t).length);
@@ -2067,6 +2211,7 @@ const EXAMPLE_CSV = 'id,name,city,joined\n1,Asha,Pune,2024-03-01\n2,"Ravi, K",De
 const EXAMPLE_MD = '# Release notes\n\nVersion **4.5** adds six tools. See [all tools](https://devshire.in/tools).\n\n- [x] Regex tester\n- [x] Markdown preview\n- [ ] Something next\n\n| Tool | Runs in |\n|---|---|\n| Hash | your browser |\n\n> Nothing is uploaded.\n\n```js\nconst id = crypto.randomUUID();\n```\n';
 const EXAMPLE_CURL = "curl 'https://api.example.com/v1/orders?limit=10' \\\n  -H 'Authorization: Bearer YOUR_TOKEN' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\"sku\":\"TEA-01\",\"qty\":2,\"gift\":false}'";
 const EXAMPLE_SQL = "select o.id, c.name, sum(i.qty * i.price) as total, case when sum(i.qty) >= 10 then 'bulk' when o.gift then 'gift' else 'standard' end as kind from orders o join customers c on c.id = o.customer_id left join items i on i.order_id = o.id where o.placed_at >= '2026-01-01' and (o.status = 'paid' or o.status = 'shipped') group by o.id, c.name having sum(i.qty * i.price) > 500 order by total desc limit 20;";
+const EXAMPLE_CERT = "-----BEGIN CERTIFICATE-----\nMIIBuzCCAWCgAwIBAgIJAJlSkLbHvWRyMAoGCCqGSM49BAMCMEMxCzAJBgNVBAYT\nAklOMRUwEwYDVQQKDAxFeGFtcGxlIExhYnMxHTAbBgNVBAMMFEV4YW1wbGUgTGFi\ncyBSb290IENBMB4XDTI2MTIwNzA5NTM1OFoXDTMxMTIwNjA5NTM1OFowGzEZMBcG\nA1UEAwwQc2hvcC5leGFtcGxlLmNvbTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBLozkJsN5uPPEmaSYYSwcUVcOTrJAU0lw8xhacuuHtNJ9A+DAxTV2xhH+wtprjrr\nr3h934XQ99rSFIlbbU5tmx2jZTBjMDEGA1UdEQQqMCiCEHNob3AuZXhhbXBsZS5j\nb22CFHd3dy5zaG9wLmV4YW1wbGUuY29tMBMGA1UdJQQMMAoGCCsGAQUFBwMBMA4G\nA1UdDwEB/wQEAwIHgDAJBgNVHRMEAjAAMAoGCCqGSM49BAMCA0kAMEYCIQDTBWc4\n2IVgjFG4fpgrIV8ZGStaPfurQWhZT/ks8YKcUAIhAMQ4HCbKywSiF7JSEX8O/7ON\nVtLCTCrfGNNEPf/q5O0h\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBoDCCAUagAwIBAgIJAPHFr9+FlcT1MAoGCCqGSM49BAMCMEMxCzAJBgNVBAYT\nAklOMRUwEwYDVQQKDAxFeGFtcGxlIExhYnMxHTAbBgNVBAMMFEV4YW1wbGUgTGFi\ncyBSb290IENBMB4XDTI2MTIwNzA5NTM1OFoXDTM2MTIwNDA5NTM1OFowQzELMAkG\nA1UEBhMCSU4xFTATBgNVBAoMDEV4YW1wbGUgTGFiczEdMBsGA1UEAwwURXhhbXBs\nZSBMYWJzIFJvb3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQ5wjeO1ULJ\n93rteIz4WqW9vY6+lclOGxrnNtiRaxpcBgPbVPuK35DbRJsf82I5ZCk19TAMRHoS\njpE/jFhOkUsnoyMwITAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAK\nBggqhkjOPQQDAgNIADBFAiBv5REl1bzh+JVarqC/21hCG0aR8qySJBt5+Knm/UpO\nAAIhAPxEQj4Acl2YthJHT3IhHmTgk42bX/A/HONyJrj9xYMz\n-----END CERTIFICATE-----\n";
 const EXAMPLE_JWT = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzQyIiwibmFtZSI6IkFzaGEiLCJyb2xlIjoiZWRpdG9yIiwiaWF0IjoxNzY0MjI0MDAwLCJleHAiOjE3NjQyMjc2MDB9.NbF_lzA74KchU0OI6i2M2iqhnX1iHen40YU-fKa9V-k'; // HS256, secret devshire-example-secret
 
 // ready shows the guide (hidden by CSS until now), even if a tool fails to draw.
