@@ -4,6 +4,19 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.17.0] - 2026-12-11
+### Changed
+- Hash Generator shows the hashes right under your text; "Compare a hash, or use a key (HMAC)" is folded below them and opens on its own when a compare hash is restored. Hex/Base64 moved into the results header.
+- Color Converter shows HEX, RGB, HSL and OKLCH up front; HWB, OKLab, LAB, LCH and Display P3 are under "More formats".
+- Regex Tester folds Replace; it opens on its own when a replacement is set or comes in a link.
+- More room for the tool on every tool page: the page is wider on big screens (1440px), the title block is about half as tall, the breadcrumb shows only on small screens (the sidebar already names the group), and main editors grow to fill a laptop screen.
+- The help below each tool is quieter: smaller text, and each question is a one-line row that opens on click.
+- Tools read like an editor: no boxes inside the tool window. Panes run edge to edge, split only by thin lines, and pane labels line up in one row.
+- Second rows of controls, the Timestamp clock and the Word Counter figures are no longer boxed; the typing area and the result share one background.
+- Time Zone day names are easier to read, and Regex's More button is easier to tap on phones.
+- The tool list on the left stays put. It scrolls on its own, so scrolling the page or opening a question no longer moves it.
+- The line under each tool title no longer repeats "Runs in your browser; nothing is uploaded" (the tool's bottom strip says it), and "What it does" shows its first paragraph with the rest under "More about …".
+
 ## [4.16.0] - 2026-12-07
 ### Fixed
 - The home page now lists SSH Key Generator, Certificate Decoder and Byte Size Converter, so ⌘K finds them there too. A test now fails if a tool is missing from the home page.

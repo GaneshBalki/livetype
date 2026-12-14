@@ -341,7 +341,7 @@ func render(w http.ResponseWriter, tmpl *template.Template, t *tool) {
 }
 
 // siteUpdated is the sitemap's <lastmod>: set it to the release date whenever pages change.
-const siteUpdated = "2026-12-07"
+const siteUpdated = "2026-12-11"
 
 // sitemapXML lists the public pages, including every tool.
 func sitemapXML() string {
