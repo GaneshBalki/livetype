@@ -45,7 +45,7 @@
         <div class="info-pop"><b>How it works</b>
           <ul>{{range .Help}}<li><b>{{.B}}</b> {{.T}}</li>{{end}}</ul>
         </div></details></div>
-    <p class="muted tl-blurb">{{.Blurb}} Runs in your browser; nothing is uploaded.</p>
+    <p class="muted tl-blurb">{{.Blurb}}</p>
     <div id="tool" data-tool="{{.Slug}}"{{if .Locked}} data-locked{{end}}><noscript>This tool needs JavaScript.</noscript></div>
     {{template "guide" .}}{{end}}
   </main>
@@ -80,13 +80,13 @@
 {{define "guide"}}{{$t := .}}{{with .Guide}}<section class="tl-guide">
   <div class="tl-guide-top"><div>
   <h2>What {{$t.Name}} does</h2>
-  {{range .About}}<p>{{.}}</p>
-  {{end}}</div><div>
+  {{range $i, $p := .About}}{{if eq $i 0}}<p>{{$p}}</p>{{end}}{{end}}
+  {{if gt (len .About) 1}}<details class="tl-more"><summary>More about {{$t.Name}}</summary>{{range $i, $p := .About}}{{if $i}}<p>{{$p}}</p>{{end}}{{end}}</details>{{end}}</div><div>
   <h2>How to use it</h2>
   <ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
   </div></div>
   <h2>Questions and answers</h2>
-  {{range .FAQ}}<div class="tl-qa"><h3>{{.Q}}</h3><p>{{.A}}</p></div>
+  {{range .FAQ}}<details class="tl-qa"><summary><h3>{{.Q}}</h3></summary><p>{{.A}}</p></details>
   {{end}}{{with $t.Related}}<h2>Related tools</h2>
   <div class="tl-cards">{{range .}}<a class="tl-card" href="{{.URL}}"><span class="tl-ico"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{{.Icon}}"/></svg></span><b>{{.Name}}</b><span class="muted">{{.Blurb}}</span></a>{{end}}</div>{{end}}
 </section>{{end}}{{end}}

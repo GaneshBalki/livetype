@@ -2021,3 +2021,67 @@ html:not(.js) .page-search { display: none; }
 .pill.own { text-decoration: none; color: var(--live); font-weight: 600; }
 .pill.own:hover { border-color: var(--live); }
 @media (max-width: 440px) { body:has(.pill.own) .bar .brand { font-size: 0; gap: 0; } } /* phones: logo only, so the bar stays one line */
+
+/* 4.18: more room for the tool itself on tool pages: a wider page and a shorter header. */
+.tl { max-width: 1440px; }
+.tools-page:has(.tl) .top, .tools-page:has(.tl) .foot { max-width: 1440px; }
+.tl-crumb { margin-top: 6px; }
+.tl-title { gap: 12px; margin-top: 8px; }
+.tl-title .tl-ico { width: 40px; height: 40px; border-radius: 10px; }
+.tl-title .tl-ico svg { width: 22px; height: 22px; }
+.tl-title h1 { font-size: clamp(1.7rem, 2.6vw, 2.3rem); }
+.tl-blurb { margin-top: 6px; font-size: 1rem; }
+#tool { margin-top: 18px; }
+/* Main editors (10+ rows) grow to fill a laptop screen; small fields keep their size. */
+@media (min-width: 900px) and (min-height: 700px) {
+  #tool textarea.tl-input:is([rows="10"], [rows="12"], [rows="14"], [rows="20"]) { min-height: calc(100vh - 420px); }
+}
+/* The sidebar already shows the group, so the breadcrumb only shows on small screens. */
+@media (min-width: 821px) { .tl-crumb { display: none; } .tl-title { margin-top: 0; } }
+/* Help below the tool stays on the page but quieter: smaller text, and each question opens on click. */
+.tl-guide { margin-top: 56px; font-size: 14px; }
+.tl-guide h2 { font-size: 1.25rem; }
+.tl-guide-top { padding: 20px 24px; }
+.tl-qa { padding: 0; }
+.tl-qa > summary { display: flex; align-items: center; gap: 10px; padding: 14px 20px; cursor: pointer; list-style: none; }
+.tl-qa > summary::-webkit-details-marker { display: none; }
+.tl-qa > summary::before { content: '+'; width: 1em; color: var(--accent); font: 600 16px var(--mono); }
+.tl-qa[open] > summary::before { content: '−'; }
+.tl-qa > summary h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.tl-qa > p { padding: 0 20px 16px 46px; }
+/* One frame, not three: no grid panel behind the title, softer boxes inside the tool. */
+.tl-main::before { content: none; }
+#tool .tl-box { border-color: var(--border); }
+.tl-more > summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.tl-more[open] > summary { margin-bottom: 10px; }
+/* Inside the tool window it reads like an editor: panes run edge to edge, split by thin lines, no boxes. */
+#tool .tl-box { border: 0; border-block: 1px solid var(--border); background: transparent; margin-inline: calc(-1 * var(--pad)); }
+#tool .tl-two { margin-inline: calc(-1 * var(--pad)); gap: 0; }
+#tool .tl-two > .tl-box, #tool .tl-box .tl-box { margin-inline: 0; }
+#tool .tl-box .tl-box { border-block: 0; }
+#tool > .tl-bar:first-child + .tl-two, #tool > .tl-bar:first-child + .tl-box { margin-top: calc(-1 * var(--pad)); }
+#tool > .tl-bar:first-child + .tl-two > .tl-box, #tool > .tl-bar:first-child + .tl-box { border-top: 0; }
+#tool > .tl-two:last-child, #tool > .tl-box:last-child { margin-bottom: calc(-1 * var(--pad)); }
+#tool > .tl-two:last-child > .tl-box, #tool > .tl-box:last-child { border-bottom: 0; }
+@media (min-width: 821px) { #tool .tl-two > .tl-box + .tl-box { border-left: 1px solid var(--border); } }
+#tool > .tl-box:first-child, #tool > .tl-two:first-child { margin-top: calc(-1 * var(--pad)); }
+#tool > .tl-box:first-child, #tool > .tl-two:first-child > .tl-box { border-top: 0; }
+/* The tool list scrolls on its own; tools.js trims its height so the footer never pushes it (no jump when a question opens). */
+@media (min-width: 821px) { .tl-side { max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; } }
+/* Pane labels in a split line up and sit on the editor, not on a band of their own. */
+#tool .tl-two > .tl-box > .tl-box-head { min-height: 46px; }
+#tool .tl-box-head { background: transparent; }
+/* The list scrolls with the wheel or trackpad but never shows a scrollbar. */
+.tl-side { scrollbar-width: none; }
+.tl-side::-webkit-scrollbar { display: none; }
+/* Second and later rows of controls inside a tool are plain rows, not boxes. */
+#tool .tl-bar ~ .tl-bar, #tool > .tl-bar:not(:first-child), #tool .tl-box .tl-bar { border: 0; background: transparent; padding-inline: 0; }
+/* Word counts read as figures on the editor, not tiles in a box. */
+#tool .tl-stat-box { border: 0; border-radius: 0; background: transparent; padding-inline: 0; }
+.tz-cell.day { font-size: 10.5px; letter-spacing: 0; }
+@media (max-width: 700px) { #tool button.linkish { min-height: 32px; } }
+/* Timestamp: the live clock reads as a line of figures, not two boxes. */
+#tool .tl-now { margin-top: 0; gap: 4px 28px; }
+#tool .tl-now-item { border: 0; background: transparent; padding-left: 0; }
+/* Typing area and result share one background, like an editor. */
+#tool .tl-box textarea { background: transparent; }

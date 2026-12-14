@@ -1529,14 +1529,16 @@ const TOOLS = {
         () => toast('Copy failed. Try again.'));
     }, 'ghost sm');
     share.title = 'Copy a link that opens this pattern, text and tests. They travel inside the link; our server never sees them.';
+    const replBox = fold('Replace', h('div', '', h('div', 'tl-pad', h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Replace with'), repl)),
+      box('After replace', replOut.el, copyBtn(() => replOut.text))));
+    if (s.repl) replBox.open = true;
     root.append(
       bar(h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Pattern'), pat), stat, share),
       pasted,
       bar(flagBox),
       h('div', 'tl-two', box('Text', input), box('Highlighted', hl)),
       list,
-      bar(h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Replace'), repl)),
-      box('After replace', replOut.el, copyBtn(() => replOut.text)),
+      replBox,
       exBox,
       testBox,
       portBox,
@@ -1545,7 +1547,7 @@ const TOOLS = {
     if (location.hash.startsWith('#r=')) {
       unpackLink(location.hash.slice(3)).then((v) => {
         pat.value = v.p ?? ''; input.value = v.t ?? ''; repl.value = v.r ?? ''; yes.value = v.y ?? ''; no.value = v.n ?? '';
-        setFlags(String(v.f ?? '')); run();
+        setFlags(String(v.f ?? '')); if (v.r) replBox.open = true; run();
       }, () => toast('That link is broken or incomplete.'));
       history.replaceState(history.state, '', location.pathname + location.search); // the text lives only in the link
     }
@@ -1645,17 +1647,20 @@ const TOOLS = {
       if (want) [...t.children].forEach((r, i) => r.classList.add(list[i][1] === want ? 'match' : 'nomatch'));
       if (!k) t.append(...rows([['SRI', 'sha384-' + hexToB64(list[2][1]), 'for integrity="…"']]).children);
       const what = file ? file.name : s.text ? 'UTF-8 text' : 'empty text';
-      res.replaceChildren(box(k ? `HMAC of ${what}` : `Hashes of ${what}`, t));
+      res.replaceChildren(box(k ? `HMAC of ${what}` : `Hashes of ${what}`, t, fmtSeg));
       if (want && !list.some(([, v]) => v === want)) res.append(h('p', 'tl-err', 'No hash matches the one you pasted.'));
     };
     input.addEventListener('input', debounce(run));
     exp.addEventListener('input', debounce(run));
     key.addEventListener('input', debounce(run));
-    root.append(inBox,
-      bar(h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Compare with'), exp),
-        seg([['hex', 'Hex'], ['b64', 'Base64']], s.fmt, (v) => { s.fmt = v; run(); }, 'Output format')),
+    const fmtSeg = seg([['hex', 'Hex'], ['b64', 'Base64']], s.fmt, (v) => { s.fmt = v; run(); }, 'Output format');
+    // Input, then the hashes; comparing and HMAC are extras, folded below (opened when a compare hash comes back).
+    const more = fold('Compare a hash, or use a key (HMAC)', h('div', 'tl-pad',
+      bar(h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Compare with'), exp)),
       bar(h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'HMAC key'), key),
-        seg([['text', 'Text'], ['hex', 'Hex'], ['base64', 'Base64']], s.keyFmt, (v) => { s.keyFmt = v; run(); }, 'Key format')), res);
+        seg([['text', 'Text'], ['hex', 'Hex'], ['base64', 'Base64']], s.keyFmt, (v) => { s.keyFmt = v; run(); }, 'Key format'))));
+    if (s.expect) more.open = true;
+    root.append(inBox, res, more);
     run();
   },
 
@@ -1849,6 +1854,7 @@ const TOOLS = {
     };
     const gamutNote = h('p', 'tl-note tl-gamut');
     const fmtBox = box('Formats', h('div'));
+    const moreFmt = fold('More formats', h('div'));
 
     // Contrast: this color against any other one, either way round.
     const other = h('input', 'tl-field tl-mono tl-cc-other'); other.value = s.other; other.spellcheck = false;
@@ -1867,7 +1873,7 @@ const TOOLS = {
       button('Copy CSS', () => copy(css('hex')), 'ghost sm'), button('Copy as OKLCH', () => copy(css('oklch')), 'ghost sm'));
 
     const res = h('div');
-    const show = (on) => { sw.hidden = gamutNote.hidden = fmtBox.hidden = ccBox.hidden = shBox.hidden = !on; };
+    const show = (on) => { sw.hidden = gamutNote.hidden = fmtBox.hidden = moreFmt.hidden = ccBox.hidden = shBox.hidden = !on; };
     const run = () => {
       s.text = input.value; s.other = other.value; save(s);
       const t = s.text.trim();
@@ -1884,8 +1890,8 @@ const TOOLS = {
       gamutNote.textContent = GAMUT[f.gamut];
       gamutNote.classList.toggle('tl-warn', f.fit);
       const near = f.fit ? 'nearest in sRGB' : '';
-      fmtBox.lastElementChild.replaceWith(rows([['HEX', f.hex, near], ['RGB', f.rgb, near], ['HSL', f.hsl, near], ['HWB', f.hwb, near],
-        ['OKLCH', f.oklch], ['OKLab', f.oklab], ['LAB', f.lab], ['LCH', f.lch], ['Display P3', f.p3]]));
+      fmtBox.lastElementChild.replaceWith(rows([['HEX', f.hex, near], ['RGB', f.rgb, near], ['HSL', f.hsl, near], ['OKLCH', f.oklch]]));
+      moreFmt.lastElementChild.replaceWith(rows([['HWB', f.hwb, near], ['OKLab', f.oklab], ['LAB', f.lab], ['LCH', f.lch], ['Display P3', f.p3]]));
 
       otherLabel.textContent = s.role === 'bg' ? 'Text color ' : 'Background ';
       other.setAttribute('aria-label', s.role === 'bg' ? 'Text color to check against' : 'Background to check against');
@@ -1926,7 +1932,7 @@ const TOOLS = {
     root.append(
       bar(pick, h('label', 'tl-field-wrap', input), drop, example(() => { input.value = 'oklch(70% 0.25 145)'; run(); }),
         button('Clear', () => { input.value = ''; run(); input.focus(); })),
-      sw, gamutNote, res, fmtBox, ccBox, shBox,
+      sw, gamutNote, res, fmtBox, moreFmt, ccBox, shBox,
     );
     run();
   },
@@ -2231,3 +2237,16 @@ try {
 // Phones show the tool list as a sideways strip; scroll it so the current tool is in view.
 const side = document.querySelector('.tl-side'), here = side?.querySelector('a.on');
 if (here && side.scrollWidth > side.clientWidth) side.scrollLeft += here.getBoundingClientRect().left - side.getBoundingClientRect().left - 16;
+// Desktop: the list scrolls on its own; start with the current tool in view.
+// The list fills the window but stops above the footer, so the footer never pushes it and it never jumps.
+const fitSide = () => {
+  if (!side || !matchMedia('(min-width: 821px)').matches) { if (side) side.style.maxHeight = ''; return; }
+  const box = side.parentElement, r = box.getBoundingClientRect(), cs = getComputedStyle(box);
+  const top = Math.max(16, r.top + parseFloat(cs.paddingTop)), end = Math.min(innerHeight - 16, r.bottom - parseFloat(cs.paddingBottom));
+  side.style.maxHeight = Math.max(160, end - top) + 'px';
+};
+addEventListener('scroll', fitSide, { passive: true }); addEventListener('resize', fitSide); new ResizeObserver(fitSide).observe(document.body); fitSide();
+if (here && side.scrollHeight > side.clientHeight) {
+  const y = here.getBoundingClientRect().top - side.getBoundingClientRect().top; // offsetTop is from the page, not the list
+  if (y + here.offsetHeight > side.clientHeight) side.scrollTop = y - side.clientHeight / 3;
+}
