@@ -998,68 +998,123 @@ export function textStats(s) {
 
 // ---- Markdown ----
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const unesc = (s) => s.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+const ext = (u, txt) => `<a href="${u}" rel="noopener noreferrer nofollow" target="_blank">${txt}</a>`;
 // inline works on already-escaped text. Links only allow http(s), mailto, # and relative paths.
+// Code, bare links and footnote marks are held aside so emphasis never reaches inside them.
 function inline(t) {
-  const codes = [];
-  t = t.replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+  const held = [];
+  const hold = (s) => `\u0000${held.push(s) - 1}\u0000`;
+  t = t.replace(/`([^`]+)`/g, (_, c) => hold(`<code>${c}</code>`));
+  t = t.replace(/&lt;(https?:\/\/\S+?)&gt;/g, (_, u) => hold(ext(u, u)));
+  t = t.replace(/(?<![[(="\w/])https?:\/\/[^\s<]*[^\s<.,;:!?)'*_~]/g, (u) => hold(ext(u, u)));
+  t = t.replace(/\[\^([\w-]+)\]/g, (m, k) => {
+    if (!md?.notes.has(k)) return m;
+    if (!md.order.includes(k)) md.order.push(k);
+    return hold(`<sup><a href="#fn-${k}" id="fnref-${k}">${md.order.indexOf(k) + 1}</a></sup>`);
+  });
   t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, u) => (safeUrl(u) ? `<img alt="${alt}" src="${u}">` : m));
-  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, u) => (safeUrl(u) ? `<a href="${u}" rel="noopener noreferrer nofollow" target="_blank">${txt}</a>` : m));
+  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, u) => (safeUrl(u) ? ext(u, txt) : m));
   t = t.replace(/\*\*(.+?)\*\*|__(.+?)__/g, (_, a, b) => `<strong>${a || b}</strong>`);
   t = t.replace(/(^|[^*\w])\*(?!\s)(.+?)\*(?!\w)|(^|\W)_(?!\s)(.+?)_(?!\w)/g, (_, p1, a, p2, b) => `${p1 ?? p2}<em>${a ?? b}</em>`);
   t = t.replace(/~~(.+?)~~/g, '<del>$1</del>');
-  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => held[i]);
 }
 const safeUrl = (u) => /^(https?:\/\/|mailto:|#|\/(?!\/)|\.{0,2}\/)/i.test(u.replace(/&amp;/g, '&')) || /^[\w.-]+(\/|$)/.test(u);
-// mdToHtml renders a safe subset of Markdown: every input character is escaped first.
+const LIST = /^(\s*)([-*+]|\d+[.)])\s+/;
+const BLOCK = /^(#{1,6}\s|```|~~~|&gt;|\s*([-*+]|\d+[.)])\s)/;
+const ALERTS = { NOTE: 'Note', TIP: 'Tip', IMPORTANT: 'Important', WARNING: 'Warning', CAUTION: 'Caution' };
+const indent = (l) => /^\s*/.exec(l)[0].replace(/\t/g, '    ').length;
+// GitHub's heading anchors: lower case, punctuation dropped, spaces to dashes, repeats numbered.
+function slug(html) {
+  const s = unesc(html.replace(/<[^>]*>/g, '')).toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+  const n = md.slugs.get(s) || 0;
+  md.slugs.set(s, n + 1);
+  return n ? `${s}-${n}` : s;
+}
+let md = null; // footnotes and anchors of the document being rendered
+// mdToHtml renders a safe subset of GitHub Markdown: every input character is escaped first.
 export function mdToHtml(src) {
-  const lines = esc(src.replace(/\r\n?/g, '\n')).split('\n');
+  md = { notes: new Map(), order: [], slugs: new Map() };
+  try {
+    src = src.replace(/\r\n?/g, '\n').replace(/^\[\^([\w-]+)\]:[ \t]*(.*)$/gm, (_, k, v) => { md.notes.set(k, v); return ''; });
+    let html = blocks(src);
+    if (md.order.length) html += `\n<section class="footnotes"><ol>${md.order.map((k) => `<li id="fn-${k}">${inline(esc(md.notes.get(k)))} <a href="#fnref-${k}" aria-label="Back to the text">↩</a></li>`).join('')}</ol></section>`;
+    return html;
+  } finally { md = null; }
+}
+function blocks(src) {
+  const lines = esc(src).split('\n');
   const out = [];
   let i = 0;
   while (i < lines.length) {
     const l = lines[i];
     let m;
-    if ((m = /^(```|~~~)\s*([\w+-]*)/.exec(l))) {
-      const body = [];
-      for (i++; i < lines.length && !lines[i].startsWith(m[1]); i++) body.push(lines[i]);
+    if ((m = /^\s*(```|~~~)\s*([\w+-]*)/.exec(l))) {
+      const body = [], pad = indent(l);
+      for (i++; i < lines.length && !lines[i].trim().startsWith(m[1]); i++) body.push(lines[i].slice(Math.min(pad, indent(lines[i]))));
       i++;
       out.push(`<pre><code${m[2] ? ` class="lang-${m[2]}"` : ''}>${body.join('\n')}</code></pre>`);
     } else if ((m = /^(#{1,6})\s+(.*?)\s*#*$/.exec(l))) {
-      out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++;
+      const body = inline(m[2]);
+      out.push(`<h${m[1].length} id="${slug(body)}">${body}</h${m[1].length}>`); i++;
     } else if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l)) {
       out.push('<hr>'); i++;
     } else if (/^&gt;/.test(l)) {
       const body = [];
-      for (; i < lines.length && /^&gt;/.test(lines[i]); i++) body.push(lines[i].replace(/^&gt;\s?/, ''));
-      out.push(`<blockquote>${mdToHtml(body.join('\n').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&quot;/g, '"').replace(/&amp;/g, '&'))}</blockquote>`);
-    } else if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
-      const ordered = /^\s*\d/.test(l);
+      for (; i < lines.length && /^&gt;/.test(lines[i]); i++) body.push(unesc(lines[i].replace(/^&gt;\s?/, '')));
+      const a = /^\[!(\w+)\]\s*$/.exec(body[0]);
+      if (a && ALERTS[a[1].toUpperCase()]) out.push(`<div class="md-alert md-${a[1].toLowerCase()}"><p class="md-alert-title">${ALERTS[a[1].toUpperCase()]}</p>${blocks(body.slice(1).join('\n'))}</div>`);
+      else out.push(`<blockquote>${blocks(body.join('\n'))}</blockquote>`);
+    } else if ((m = LIST.exec(l))) {
+      // A list runs while items sit at this indent; deeper lines belong to the item above (nested lists, code).
+      const base = indent(l), ordered = /\d/.test(m[2]), start = parseInt(m[2], 10);
       const items = [];
-      for (; i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i]); i++) {
-        let t = lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, '');
-        const task = /^\[([ xX])\]\s+/.exec(t);
-        if (task) t = `<input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}> ` + inline(t.slice(task[0].length));
-        else t = inline(t);
-        items.push(`<li>${t}</li>`);
+      while (i < lines.length) {
+        const it = LIST.exec(lines[i]);
+        if (!it || indent(lines[i]) < base || indent(lines[i]) > base + 1 || /\d/.test(it[2]) !== ordered) break;
+        let text = lines[i].slice(it[0].length);
+        const sub = [];
+        for (i++; i < lines.length; i++) {
+          const n = lines[i];
+          if (!n.trim()) {
+            let j = i; while (j < lines.length && !lines[j].trim()) j++;
+            if (j < lines.length && indent(lines[j]) >= base + 2) { sub.push(''); continue; }
+            if (j < lines.length && LIST.test(lines[j]) && indent(lines[j]) >= base && indent(lines[j]) <= base + 1) { i = j - 1; continue; }
+            break;
+          }
+          if (indent(n) >= base + 2) sub.push(n.slice(Math.min(indent(n), it[0].length)));
+          else if (!sub.length && !BLOCK.test(n)) text += '\n' + n.trim();
+          else break;
+        }
+        const task = /^\[([ xX])\]\s+/.exec(text);
+        let li = task ? `<input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}> ` + para(text.slice(task[0].length)) : para(text);
+        if (sub.length) li += blocks(unesc(sub.join('\n')));
+        items.push(`<li>${li}</li>`);
       }
-      out.push(ordered ? `<ol>${items.join('')}</ol>` : `<ul>${items.join('')}</ul>`);
+      out.push(ordered ? `<ol${start !== 1 ? ` start="${start}"` : ''}>${items.join('')}</ol>` : `<ul>${items.join('')}</ul>`);
     } else if (/^\|.*\|\s*$/.test(l) && /^\|[\s:|-]+\|\s*$/.test(lines[i + 1] || '')) {
-      const cells = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()));
-      const head = cells(l);
+      const split = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const align = split(lines[i + 1]).map((c) => (/^:-+:$/.test(c) ? ' align="center"' : /^-+:$/.test(c) ? ' align="right"' : /^:-+$/.test(c) ? ' align="left"' : ''));
+      const row = (r, tag) => `<tr>${split(r).map((c, k) => `<${tag}${align[k] || ''}>${inline(c)}</${tag}>`).join('')}</tr>`;
+      const head = row(l, 'th');
       i += 2;
       const rows = [];
-      for (; i < lines.length && /^\|.*\|\s*$/.test(lines[i]); i++) rows.push(`<tr>${cells(lines[i]).map((c) => `<td>${c}</td>`).join('')}</tr>`);
-      out.push(`<table><thead><tr>${head.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`);
+      for (; i < lines.length && /^\|.*\|\s*$/.test(lines[i]); i++) rows.push(row(lines[i], 'td'));
+      out.push(`<table><thead>${head}</thead><tbody>${rows.join('')}</tbody></table>`);
     } else if (!l.trim()) {
       i++;
     } else {
-      const para = [];
-      for (; i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|~~~|&gt;|\s*([-*+]|\d+[.)])\s)/.test(lines[i]); i++) para.push(lines[i]);
-      if (!para.length) para.push(lines[i++]);
-      out.push(`<p>${para.map(inline).join('<br>')}</p>`);
+      const p = [];
+      for (; i < lines.length && lines[i].trim() && !BLOCK.test(lines[i]); i++) p.push(lines[i]);
+      if (!p.length) p.push(lines[i++]);
+      out.push(`<p>${para(p.join('\n'))}</p>`);
     }
   }
   return out.join('\n');
 }
+// para: like GitHub files, a single line break is a space; two trailing spaces or a backslash force a break.
+const para = (t) => t.split('\n').map((l, k, all) => inline(l.replace(/( {2,}|\\)$/, '')) + (k < all.length - 1 ? (/( {2,}|\\)$/.test(l) ? '<br>\n' : '\n') : '')).join('');
 
 // ---- Hash ----
 export const HASHES = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];

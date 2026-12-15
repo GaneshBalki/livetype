@@ -4,6 +4,20 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.18.0] - 2026-12-15
+
+### Added
+
+- Markdown Preview has a Write, Split and Preview switch. Preview gives the formatted document the whole width, with a clickable contents list of its headings, and the tool remembers your choice.
+- Markdown renders like GitHub: nested lists, footnotes, Note, Tip, Warning, Important and Caution boxes, table column alignment, clickable web addresses and headings you can link to.
+- Code blocks in Markdown are coloured by language.
+- Copy formatted pastes the preview into Google Docs, Word, email or Slack with its headings and bold intact. Open file loads a .md file.
+- In Split view the preview scrolls along with the Markdown.
+
+### Changed
+
+- A single line break in a Markdown paragraph is now a space, as on GitHub. End a line with two spaces or a backslash to force a break.
+
 ## [4.17.0] - 2026-12-11
 ### Changed
 - Hash Generator shows the hashes right under your text; "Compare a hash, or use a key (HMAC)" is folded below them and opens on its own when a compare hash is restored. Hex/Base64 moved into the results header.

@@ -2,7 +2,7 @@
 // toolcore.js; this file is only the UI. Nothing is sent to the server except
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile, startLive } from './common.js';
-import { codeView, paint, codeHtml } from './code.js';
+import { codeView, paint, codeHtml, highlight, langOf, LANGS } from './code.js';
 import { parseBytes, byteSizes, humanBytes, sshKeygen, certsFromText, certWarnings, jwtSign, jsonFormat, jsonParse, jsonText, jsonDiff, jsonPatch, jsonLines, jsonView, jsonRepair, errorSnippet, pathJoin, cronParse, cronNext, cronAs, CRON_DIALECTS, jsonToCsv, csvToJson, csvRows, b64encode, b64bytes, bytesB64, dataUri, b64notes, sniff, hexDump, bytesText, urlEncode, urlDecode, urlParts, urlLayers, urlWithParams, URL_STYLES, jwtDecode, jwtVerify, jwtWarnings, JWT_CLAIMS, parseTime, relative, timeFormats, timeFinds, timeAnnotate, zoneStamp, regexRun, regexExplain, regexPort, regexCode, regexPaste, packLink, unpackLink, CASES, convertCase, textStats, mdToHtml, HASHES, CHECKSUMS, hashBytes, hmacHex, keyBytes, hashHex, hexToB64, uuid7, uuidInfo, uuid5, UUID_NS, ulid, uuidToUlid, ulidToUuid, parseRequest, redactReq, CURL_LANGS, sqlFormat, sqlCheck, SQL_DIALECTS, openTool, password, passwordStrength, passphrase, passphraseStrength, pin, pinStrength, PW_SETS, contrast, colorRead, colorInfo, colorShades, blend, jsonToTs, baseParse, baseFormat, intBits, floatBits, floatFromBits, FLOATS, tzValid, tzFind, tzOption, tzCity, tzName, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, tzSearchNames, TZ_ALSO, tzNextChange, tzBest, gcalUrl, outlookUrl, icsEvent } from './toolcore.js';
 
 const root = $('tool');
@@ -1588,27 +1588,71 @@ const TOOLS = {
   },
 
   markdown() {
-    const s = { text: EXAMPLE_MD, ...saved };
+    const s = { text: EXAMPLE_MD, view: 'split', ...saved };
     const input = area('Write Markdown', 20); input.value = s.text;
     const view = h('div', 'tl-md');
+    const toc = h('nav', 'md-toc');
+    toc.setAttribute('aria-label', 'Contents');
     let html = '';
     const run = () => {
       s.text = input.value; save(s);
       html = mdToHtml(s.text);
       // Safe: mdToHtml escapes every character of the input before adding its own tags.
       view.innerHTML = html || '<p class="muted">The preview appears here.</p>';
+      // Anchors get a prefix on the page so a heading called "Tool" can't clash with the page's own ids.
+      for (const el of view.querySelectorAll('[id]')) el.id = 'md-' + el.id;
+      for (const c of view.querySelectorAll('pre > code[class^="lang-"]')) {
+        const n = c.className.slice(5).toLowerCase(), lang = LANGS[n] ? n : langOf('x.' + n);
+        if (lang && !LANGS[lang].plain) c.replaceChildren(highlight(c.textContent, lang));
+      }
+      const heads = [...view.querySelectorAll('h1, h2, h3')];
+      toc.replaceChildren(...(heads.length > 2 ? [h('p', 'md-toc-title', 'Contents'), ...heads.map((x) => { const a = h('a', 'md-toc-' + x.tagName.toLowerCase(), x.textContent); a.href = '#' + x.id.slice(3); return a; })] : []));
+      toc.hidden = heads.length < 3;
       const remote = [...view.querySelectorAll('img')].filter((i) => new URL(i.src, location.href).origin !== location.origin).length;
       imgNote.hidden = !remote;
       imgNote.textContent = `${remote} image${remote === 1 ? ' is' : 's are'} from another site, so ${remote === 1 ? 'it is' : 'they are'} not loaded. This page never contacts other sites, so nobody can track that this was opened. The HTML keeps the links.`;
     };
+    // Links to #heading or #footnote scroll within the preview instead of changing the page address.
+    const jump = (e) => {
+      const a = e.target.closest('a[href^="#"]');
+      if (!a) return;
+      e.preventDefault();
+      view.querySelector('#md-' + CSS.escape(decodeURIComponent(a.getAttribute('href').slice(1))))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    view.addEventListener('click', jump); toc.addEventListener('click', jump);
+    // ponytail: proportional scroll sync; matching by heading would be tighter on docs with big images or tables.
+    input.addEventListener('scroll', () => {
+      if (s.view !== 'split') return;
+      const r = input.scrollTop / Math.max(1, input.scrollHeight - input.clientHeight);
+      view.scrollTop = r * (view.scrollHeight - view.clientHeight);
+    }, { passive: true });
     const imgNote = h('p', 'tl-note');
     input.addEventListener('input', debounce(run, 80));
+    const copyRich = button('Copy formatted', async () => {
+      if (!html) return toast('Nothing to copy yet.');
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([input.value], { type: 'text/plain' }) })]);
+        toast('Copied. Paste into a doc, email or chat to keep the formatting.');
+      } catch { copy(html); }
+    }, 'ghost sm');
+    copyRich.title = 'For Google Docs, Word, email or Slack';
+    const openSlot = h('span');
+    const edBox = box('Markdown', input, openSlot, copyBtn(() => input.value));
+    openSlot.append(fileBtn(edBox, async (f) => {
+      if (f.size > 5e6) return toast('That file is over 5 MB, too big to preview here.');
+      input.value = await f.text(); run();
+    }));
+    const preBox = box('Preview', h('div', 'md-read', toc, view), copyRich, button('Copy HTML', () => (html ? copy(html) : toast('Nothing to copy yet.')), 'ghost sm'));
+    const two = h('div', 'tl-two', edBox, preBox);
+    // Write, Split or Preview: Preview gives the formatted doc the whole width, with contents on the side. The choice is remembered.
+    const setView = () => { edBox.hidden = s.view === 'read'; preBox.hidden = s.view === 'write'; two.classList.toggle('tl-one', s.view !== 'split'); };
     root.append(
-      bar(grow(), button('Clear', () => { input.value = ''; run(); input.focus(); }), shareBtn('markdown', () => input.value)),
-      h('div', 'tl-two', box('Markdown', input, copyBtn(() => input.value)), box('Preview', view, h('span', 'muted small', 'HTML'), copyBtn(() => html))),
+      bar(seg([['write', 'Write'], ['split', 'Split'], ['read', 'Preview']], s.view, (v) => { s.view = v; save(s); setView(); if (v === 'write') input.focus(); }, 'View'),
+        grow(), button('Clear', () => { input.value = ''; run(); input.focus(); }), shareBtn('markdown', () => input.value)),
+      two,
       imgNote,
     );
-    run();
+    setView(); run();
   },
 
   hash() {
@@ -2218,7 +2262,7 @@ const EXAMPLE_JSON = '{"order":{"id":"A-1042","placed":"2026-11-27T10:15:00Z","i
 const EXAMPLE_JSON_B = '{"order":{"placed":"2026-11-27T10:15:00Z","id":"A-1042","items":[{"sku":"TEA-01","qty":3,"price":249},{"sku":"MUG-07","qty":1,"price":399}],"paid":true,"coupon":"WINTER10","gift":true}}';
 const EXAMPLE_ROWS = '[{"id":1,"name":"Asha","city":"Pune","team":{"name":"Web","lead":true}},{"id":2,"name":"Ravi, K","city":"Delhi","team":{"name":"Data","lead":false}},{"id":3,"name":"Meera","city":"Chennai","tags":["new","remote"]}]';
 const EXAMPLE_CSV = 'id,name,city,joined\n1,Asha,Pune,2024-03-01\n2,"Ravi, K",Delhi,2025-07-15\n3,Meera,Chennai,2026-01-10\n';
-const EXAMPLE_MD = '# Release notes\n\nVersion **4.5** adds six tools. See [all tools](https://devshire.in/tools).\n\n- [x] Regex tester\n- [x] Markdown preview\n- [ ] Something next\n\n| Tool | Runs in |\n|---|---|\n| Hash | your browser |\n\n> Nothing is uploaded.\n\n```js\nconst id = crypto.randomUUID();\n```\n';
+const EXAMPLE_MD = '# Release notes\n\nVersion **4.5** adds six tools. See [all tools](https://devshire.in/tools).\n\n## What changed\n\n- [x] Regex tester\n- [x] Markdown preview\n  - Footnotes, alerts and nested lists[^1]\n- [ ] Something next\n\n| Tool | Runs in |\n|---|:--|\n| Hash | your browser |\n\n> [!TIP]\n> Nothing is uploaded.\n\n## Example\n\n```js\nconst id = crypto.randomUUID();\n```\n\n[^1]: Written the way GitHub shows them.\n';
 const EXAMPLE_CURL = "curl 'https://api.example.com/v1/orders?limit=10' \\\n  -H 'Authorization: Bearer YOUR_TOKEN' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\"sku\":\"TEA-01\",\"qty\":2,\"gift\":false}'";
 const EXAMPLE_SQL = "select o.id, c.name, sum(i.qty * i.price) as total, case when sum(i.qty) >= 10 then 'bulk' when o.gift then 'gift' else 'standard' end as kind from orders o join customers c on c.id = o.customer_id left join items i on i.order_id = o.id where o.placed_at >= '2026-01-01' and (o.status = 'paid' or o.status = 'shipped') group by o.id, c.name having sum(i.qty * i.price) > 500 order by total desc limit 20;";
 const EXAMPLE_CERT = "-----BEGIN CERTIFICATE-----\nMIIBuzCCAWCgAwIBAgIJAJlSkLbHvWRyMAoGCCqGSM49BAMCMEMxCzAJBgNVBAYT\nAklOMRUwEwYDVQQKDAxFeGFtcGxlIExhYnMxHTAbBgNVBAMMFEV4YW1wbGUgTGFi\ncyBSb290IENBMB4XDTI2MTIwNzA5NTM1OFoXDTMxMTIwNjA5NTM1OFowGzEZMBcG\nA1UEAwwQc2hvcC5leGFtcGxlLmNvbTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBLozkJsN5uPPEmaSYYSwcUVcOTrJAU0lw8xhacuuHtNJ9A+DAxTV2xhH+wtprjrr\nr3h934XQ99rSFIlbbU5tmx2jZTBjMDEGA1UdEQQqMCiCEHNob3AuZXhhbXBsZS5j\nb22CFHd3dy5zaG9wLmV4YW1wbGUuY29tMBMGA1UdJQQMMAoGCCsGAQUFBwMBMA4G\nA1UdDwEB/wQEAwIHgDAJBgNVHRMEAjAAMAoGCCqGSM49BAMCA0kAMEYCIQDTBWc4\n2IVgjFG4fpgrIV8ZGStaPfurQWhZT/ks8YKcUAIhAMQ4HCbKywSiF7JSEX8O/7ON\nVtLCTCrfGNNEPf/q5O0h\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBoDCCAUagAwIBAgIJAPHFr9+FlcT1MAoGCCqGSM49BAMCMEMxCzAJBgNVBAYT\nAklOMRUwEwYDVQQKDAxFeGFtcGxlIExhYnMxHTAbBgNVBAMMFEV4YW1wbGUgTGFi\ncyBSb290IENBMB4XDTI2MTIwNzA5NTM1OFoXDTM2MTIwNDA5NTM1OFowQzELMAkG\nA1UEBhMCSU4xFTATBgNVBAoMDEV4YW1wbGUgTGFiczEdMBsGA1UEAwwURXhhbXBs\nZSBMYWJzIFJvb3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQ5wjeO1ULJ\n93rteIz4WqW9vY6+lclOGxrnNtiRaxpcBgPbVPuK35DbRJsf82I5ZCk19TAMRHoS\njpE/jFhOkUsnoyMwITAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAK\nBggqhkjOPQQDAgNIADBFAiBv5REl1bzh+JVarqC/21hCG0aR8qySJBt5+Knm/UpO\nAAIhAPxEQj4Acl2YthJHT3IhHmTgk42bX/A/HONyJrj9xYMz\n-----END CERTIFICATE-----\n";
