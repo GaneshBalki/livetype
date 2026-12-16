@@ -4,6 +4,20 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.19.0] - 2026-12-15
+
+### Added
+
+- Markdown Preview keeps your draft in this browser after you close the tab, so a closed tab or a restart no longer loses your writing. Clear draft removes it. The privacy page says so.
+
+### Fixed
+
+- Tool pages use the whole window width, with no empty bands at the sides on wide screens.
+- The help, steps, questions and related tools under every tool now line up exactly (related tools fill the whole row) with the tool's left and right edges, including on Diff Checker.
+- Time Zone and Timestamp toolbars no longer show rows through them when you scroll.
+- No empty strip under the editor before the "Runs in your browser" line.
+- Markdown Preview uses the whole width: the contents list sits at the left, the text fills the rest, the list stays in view while you scroll, and a heading you click lands below the toolbar instead of under it.
+
 ## [4.18.0] - 2026-12-15
 
 ### Added

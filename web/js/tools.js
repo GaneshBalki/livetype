@@ -32,7 +32,8 @@ function popup(owner, anchor, fill, role = 'listbox') {
   pop.setAttribute('role', role);
   pop.hidden = true;
   pop.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus on the owner
-  root.append(pop); // inside #tool, so it takes the tool's colours
+  // Inside #tool, so it takes the tool's colours; added after the tool is built, so the toolbar stays first.
+  queueMicrotask(() => root.append(pop));
   owner.setAttribute('aria-controls', pop.id);
   owner.setAttribute('aria-expanded', 'false');
   let keys = null;
@@ -1588,7 +1589,12 @@ const TOOLS = {
   },
 
   markdown() {
+    // The draft is kept in this browser until Clear draft (the privacy page says so). Only Markdown does this.
+    const DRAFT = 'devshire-md-draft';
+    const draft = (() => { try { return localStorage.getItem(DRAFT); } catch { return null; } })();
     const s = { text: EXAMPLE_MD, view: 'split', ...saved };
+    if (draft !== null) s.text = draft;
+    const keepDraft = () => { try { if (input.value) localStorage.setItem(DRAFT, input.value); else localStorage.removeItem(DRAFT); } catch { /* full or blocked */ } };
     const input = area('Write Markdown', 20); input.value = s.text;
     const view = h('div', 'tl-md');
     const toc = h('nav', 'md-toc');
@@ -1627,7 +1633,7 @@ const TOOLS = {
       view.scrollTop = r * (view.scrollHeight - view.clientHeight);
     }, { passive: true });
     const imgNote = h('p', 'tl-note');
-    input.addEventListener('input', debounce(run, 80));
+    input.addEventListener('input', debounce(() => { run(); keepDraft(); }, 80));
     const copyRich = button('Copy formatted', async () => {
       if (!html) return toast('Nothing to copy yet.');
       try {
@@ -1640,15 +1646,17 @@ const TOOLS = {
     const edBox = box('Markdown', input, openSlot, copyBtn(() => input.value));
     openSlot.append(fileBtn(edBox, async (f) => {
       if (f.size > 5e6) return toast('That file is over 5 MB, too big to preview here.');
-      input.value = await f.text(); run();
+      input.value = await f.text(); run(); keepDraft();
     }));
     const preBox = box('Preview', h('div', 'md-read', toc, view), copyRich, button('Copy HTML', () => (html ? copy(html) : toast('Nothing to copy yet.')), 'ghost sm'));
     const two = h('div', 'tl-two', edBox, preBox);
+    const clearBtn = button('Clear draft', () => { input.value = ''; try { localStorage.removeItem(DRAFT); } catch { /* blocked */ } run(); input.focus(); toast('Draft cleared from this browser.'); });
+    clearBtn.title = 'Your draft stays in this browser until you clear it';
     // Write, Split or Preview: Preview gives the formatted doc the whole width, with contents on the side. The choice is remembered.
     const setView = () => { edBox.hidden = s.view === 'read'; preBox.hidden = s.view === 'write'; two.classList.toggle('tl-one', s.view !== 'split'); };
     root.append(
       bar(seg([['write', 'Write'], ['split', 'Split'], ['read', 'Preview']], s.view, (v) => { s.view = v; save(s); setView(); if (v === 'write') input.focus(); }, 'View'),
-        grow(), button('Clear', () => { input.value = ''; run(); input.focus(); }), shareBtn('markdown', () => input.value)),
+        grow(), clearBtn, shareBtn('markdown', () => input.value)),
       two,
       imgNote,
     );

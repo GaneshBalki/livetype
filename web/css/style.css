@@ -2112,3 +2112,29 @@ html:not(.js) .page-search { display: none; }
 .tl-md li > ul, .tl-md li > ol { margin: 2px 0; }
 .tl-md li:has(> input) > :is(ul, ol) { padding-left: 42px; }
 .tl-md .md-alert > p { margin: 4px 0; }
+/* Tool pages use the whole window: no empty bands at the sides on wide screens. */
+.tl, .diff-main { max-width: none; }
+.tools-page:has(.tl) .top, .tools-page:has(.tl) .foot, .diff-page .top, .diff-page .foot { max-width: none; }
+/* When the panes are the last thing in a tool, the "Runs in your browser" line sits right under them, with no empty strip. */
+#tool:has(> :is(.tl-two, .tl-box:not(.tl-fold)):last-child)::after,
+#tool:has(> :is(.tl-two, .tl-box:not(.tl-fold)) + [hidden]:last-child)::after,
+#tool:has(> :is(.tl-two, .tl-box:not(.tl-fold)) + [hidden] + [hidden]:last-child)::after { margin-top: 0; }
+/* The help, steps and questions below a tool line up with the tool's own edges; only their text keeps a readable line length. */
+.tools-page .tl-guide, .diff-page .tl-guide { max-width: none; }
+:is(.tools-page, .diff-page) .tl-guide > p, :is(.tools-page, .diff-page) .tl-guide > h2 + p { max-width: 80ch; }
+/* Only a toolbar at the very top of a tool sticks; one lower down has no background of its own, so rows would show through it. */
+#tool > .tl-bar:not(:first-child) { position: static; }
+/* Related tools fill the whole row, so their right edge meets the tool's. */
+.tl-guide .tl-cards { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+/* Markdown Preview with contents: the list and the text sit together as one centred group, with a fixed gap between them. */
+#tool .tl-two.tl-one .md-read:has(.md-toc:not([hidden])) { grid-template-columns: fit-content(240px) minmax(0, 80ch); justify-content: center; gap: 40px; }
+#tool .tl-two.tl-one .md-read:has(.md-toc:not([hidden])) > .tl-md { padding-inline: 0 18px; }
+/* The contents list stays in view below the toolbar while you read, and a heading you jump to lands below the toolbar, not under it. */
+#tool .tl-two.tl-one > .tl-box:has(.md-read) { overflow: clip; }
+#tool .tl-two.tl-one .md-toc:not([hidden]) { top: 72px; max-height: calc(100vh - 88px); }
+#tool .tl-two.tl-one .tl-md :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 76px; }
+/* Preview uses the whole pane: the contents list lines up with the Preview label and the text fills the rest, with no empty bands at the sides. */
+#tool .tl-two.tl-one .tl-md { padding-inline: 14px; }
+#tool .tl-two.tl-one .md-read:has(.md-toc:not([hidden])) { grid-template-columns: fit-content(260px) minmax(0, 1fr); justify-content: stretch; gap: 32px; }
+#tool .tl-two.tl-one .md-read:has(.md-toc:not([hidden])) > .tl-md { padding-inline: 0 14px; }
+#tool .tl-two.tl-one .md-toc:not([hidden]) { padding-left: 14px; }
