@@ -3414,3 +3414,2085 @@ export async function jwtSign(alg, headerText, payloadText, secret, enc = 'text'
   const token = data + '.' + b64u(new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(data))));
   return { token, weak: key.length < m[1] / 8 ? `This secret is ${key.length} bytes. ${alg} needs at least ${m[1] / 8} random bytes to be safe; fine for tests only.` : '' };
 }
+
+// ---- YAML ----
+// yamlParse reads the YAML people write by hand (configs, Compose, Kubernetes, CI files): block maps and lists,
+// flow [..] {..}, quoted and block (| >) strings, comments, anchors, aliases, << merges and several documents.
+// It follows YAML 1.2 types and notes values that older YAML 1.1 tools read differently.
+// ponytail: no complex "? " keys and no custom tags; add them if someone asks.
+const setKey = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }); // "__proto__" stays a plain key
+export function yamlScalar(s) {
+  if (s === '' || s === '~' || /^(null|Null|NULL)$/.test(s)) return null;
+  if (/^(true|True|TRUE)$/.test(s)) return true;
+  if (/^(false|False|FALSE)$/.test(s)) return false;
+  if (/^[-+]?[0-9]+$/.test(s)) { const n = Number(s); return Number.isSafeInteger(n) ? n : BigInt(s.replace(/^\+/, '')); }
+  if (/^0x[0-9a-fA-F]+$/.test(s)) { const n = BigInt(s); return n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : n; }
+  if (/^0o[0-7]+$/.test(s)) return parseInt(s.slice(2), 8);
+  if (/^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?$/.test(s)) return Number(s);
+  return s;
+}
+// What YAML 1.1 tools (PyYAML, older Ruby and Go libraries) would do with a plain value that 1.2 reads as text or a number.
+function yaml11(s) {
+  if (/^(y|Y|yes|Yes|YES|n|N|no|No|NO|on|On|ON|off|Off|OFF)$/.test(s)) return `"${s}" is text here, but YAML 1.1 tools read it as ${/^(y|yes|on)$/i.test(s) ? 'true' : 'false'}. Quote it to be safe.`;
+  if (/^[-+]?0[0-7]+$/.test(s)) return `${s} is the number ${Number(s)} here, but YAML 1.1 tools read it as octal (${parseInt(s, 8)}). Quote it if it is a file mode or an ID.`;
+  if (/^[-+]?[0-9]+(:[0-5]?[0-9])+$/.test(s)) return `${s} is text here, but YAML 1.1 tools read it as a base-60 number. Quote it.`;
+  if (/^[0-9]+\.[0-9]*0$/.test(s)) return `${s} becomes the number ${Number(s)}. If it is a version, quote it: "${s}".`;
+  return '';
+}
+const dqEsc = { 0: '\0', a: '\x07', b: '\b', t: '\t', '\t': '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b', ' ': ' ', '"': '"', '/': '/', '\\': '\\', N: '\x85', _: '\xa0', L: '\u2028', P: '\u2029' };
+function yamlDq(body, fail) {
+  return body.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)/gs, (_, c) => {
+    if (c.length > 1) return String.fromCodePoint(parseInt(c.slice(1), 16));
+    if (c in dqEsc) return dqEsc[c];
+    return fail(`"\\${c}" is not an escape YAML knows in a "double-quoted" string.`);
+  });
+}
+// fold joins the lines of a quoted or plain multi-line value: one break is a space, each empty line a newline.
+const foldLines = (ls) => ls.reduce((a, l, k) => (k === 0 ? l : l === '' ? a + '\n' : ls[k - 1] === '' ? a + l : a + ' ' + l), '');
+export function yamlParse(src) {
+  const L = String(src).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  const anchors = {}, sizes = new WeakMap(), warnings = [];
+  let i = 0, expanded = 0;
+  const fail = (msg, at = i) => { const e = new Error(msg); e.yamlLine = Math.min(at, L.length - 1) + 1; throw e; };
+  const ind = (s) => s.length - s.trimStart().length;
+  const blank = (s) => /^\s*(#.*)?$/.test(s);
+  const marker = (s) => /^(---|\.\.\.)(\s|$)/.test(s);
+  const skip = () => { while (i < L.length && blank(L[i])) i++; };
+  // clean drops a trailing # comment; a quote only opens a string at the start of a value.
+  const clean = (s) => {
+    let q = '';
+    for (let k = 0; k < s.length; k++) {
+      const c = s[k];
+      if (q) { if (c === '\\' && q === '"') k++; else if (c === q) q = ''; continue; }
+      if ((c === '"' || c === "'") && (k === 0 || /[\s[{,:-]/.test(s[k - 1]))) q = c;
+      else if (c === '#' && (k === 0 || /\s/.test(s[k - 1]))) return s.slice(0, k).trimEnd();
+    }
+    return s.trimEnd();
+  };
+  const KEY = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|((?:[^\s#'"[\]{},&*!|>%@`?:-]|[?:-][^\s])[^#]*?))[ \t]*:(?=\s|$)/;
+  const keyAt = (t) => {
+    const m = KEY.exec(t);
+    if (!m) return null;
+    const key = m[1] != null ? yamlDq(m[1], fail) : m[2] != null ? m[2].replace(/''/g, "'") : m[3].trim();
+    return { key, len: m[0].length };
+  };
+  const props = (t) => {
+    const p = { rest: t };
+    for (let m; (m = /^(&[^\s,[\]{}]+|![^\s,[\]{}]*)\s*/.exec(p.rest));) {
+      if (m[1][0] === '&') p.anchor = m[1].slice(1); else p.tag = m[1];
+      p.rest = p.rest.slice(m[0].length);
+    }
+    return p;
+  };
+  const size = (v) => {
+    if (v === null || typeof v !== 'object') return 1;
+    if (!sizes.has(v)) sizes.set(v, 1 + Object.values(v).reduce((a, x) => a + size(x), 0));
+    return sizes.get(v);
+  };
+  const alias = (t, at) => {
+    const name = t.slice(1).trim();
+    if (!Object.hasOwn(anchors, name)) fail(`*${name} points to an anchor (&${name}) that isn't defined above it.`, at);
+    if ((expanded += size(anchors[name])) > 1e6) fail('The aliases here expand to more than a million values (a "billion laughs" file?).', at);
+    return anchors[name];
+  };
+  const typed = (t, tag, at) => {
+    if (tag === '!!str') return t;
+    const v = yamlScalar(t);
+    if (tag === '!!int' || tag === '!!float') { const n = Number(t); if (Number.isNaN(n)) fail(`"${t}" is not a number, but it is tagged ${tag}.`, at); return n; }
+    const w = yaml11(t);
+    if (w) warnings.push({ line: at + 1, msg: w });
+    return v;
+  };
+  const withProps = (p, v) => { if (p.tag === '!!str' && v !== null && typeof v !== 'object') v = String(v); if (p.anchor) anchors[p.anchor] = v; return v; };
+  // flow reads [a, b] and {k: v}, which may span lines.
+  const flow = (s, at) => {
+    let p = 0;
+    const ws = () => { while (p < s.length && /\s/.test(s[p])) p++; };
+    const quoted = () => {
+      const q = s[p]; let k = p + 1;
+      for (; k < s.length; k++) { if (q === '"' && s[k] === '\\') k++; else if (s[k] === q) { if (q === "'" && s[k + 1] === "'") k++; else break; } }
+      if (k >= s.length) fail('A quoted string here is never closed.', at);
+      const body = s.slice(p + 1, k); p = k + 1;
+      return q === '"' ? yamlDq(body, (m) => fail(m, at)) : body.replace(/''/g, "'");
+    };
+    const val = () => {
+      ws();
+      const c = s[p];
+      if (c === '[' || c === '{') {
+        const close = c === '[' ? ']' : '}', out = c === '[' ? [] : {};
+        p++;
+        for (;;) {
+          ws();
+          if (s[p] === close) { p++; return out; }
+          if (c === '[') out.push(val());
+          else {
+            const k = val(); ws();
+            let v = null;
+            if (s[p] === ':') { p++; v = val(); }
+            setKey(out, String(k), v);
+          }
+          ws();
+          if (s[p] === ',') { p++; continue; }
+          if (s[p] === close) { p++; return out; }
+          fail(`Expected a comma or ${close} here.`, at);
+        }
+      }
+      if (c === '"' || c === "'") return quoted();
+      let q = p;
+      while (q < s.length && !/[,\]}]/.test(s[q]) && !(s[q] === ':' && /[\s,\]}]/.test(s[q + 1] ?? ' '))) q++;
+      const t = s.slice(p, q).trim(); p = q;
+      if (t[0] === '*') return alias(t, at);
+      return typed(t, '', at);
+    };
+    const v = val(); ws();
+    if (p < s.length) fail('There is text after the closing bracket.', at);
+    return v;
+  };
+  const depth = (s) => {
+    let d = 0, q = '';
+    for (let k = 0; k < s.length; k++) {
+      const c = s[k];
+      if (q) { if (c === '\\' && q === '"') k++; else if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '[' || c === '{') d++; else if (c === ']' || c === '}') d--;
+    }
+    return d;
+  };
+  // inline reads a value that starts on line i after "key:" or "- " (raw: the text, comment included). min: continuation lines must be indented more than this.
+  const inline = (raw, min, tag) => {
+    const at = i, t = raw.trim();
+    if (t[0] === '"' || t[0] === "'") {
+      const q = t[0], parts = [t.slice(1)];
+      const closeAt = (s) => { for (let k = 0; k < s.length; k++) { if (q === '"' && s[k] === '\\') k++; else if (s[k] === q) { if (q === "'" && s[k + 1] === "'") k++; else return k; } } return -1; };
+      let end = closeAt(parts[0]);
+      while (end < 0) {
+        if (++i >= L.length) fail('This quoted string is never closed.', at);
+        parts.push(L[i].trim()); end = closeAt(parts.at(-1));
+      }
+      const last = parts.pop(); parts.push(last.slice(0, end));
+      if (clean(last.slice(end + 1)).trim()) fail('There is text after the closing quote.', i);
+      i++;
+      let body = parts.length > 1 ? foldLines(parts) : parts[0];
+      body = q === '"' ? yamlDq(body, (m) => fail(m, at)) : body.replace(/''/g, "'");
+      return body;
+    }
+    let s = clean(raw).trim();
+    if (s[0] === '[' || s[0] === '{') {
+      while (depth(s) > 0) { if (++i >= L.length) fail(`This ${s[0]} is never closed.`, at); s += ' ' + clean(L[i]).trim(); }
+      i++;
+      return flow(s, at);
+    }
+    if (s[0] === '*') { i++; return alias(s, at); }
+    if (s[0] === '|' || s[0] === '>') return block(s, min);
+    if (/^[@`]/.test(s)) fail(`A value can't start with ${s[0]}. Put it in quotes.`, at);
+    const lines = [s];
+    let end = i + 1; // the next unread line
+    for (let k = i + 1; k < L.length; k++) {
+      const l = L[k];
+      if (!l.trim()) continue; // blank lines count only if more text follows
+      if (ind(l) <= min || /^\s*#/.test(l) || marker(l)) break;
+      if (keyAt(l.trim())) fail('This key is indented under a value that is already set on the line above. Move the value to its own lines, or outdent this key.', k);
+      for (let b = end; b < k; b++) lines.push('');
+      lines.push(clean(l).trim()); end = k + 1;
+    }
+    i = end;
+    return lines.length > 1 ? foldLines(lines) : typed(s, tag, at);
+  };
+  // block reads | and > strings: the header is on line i, the text on the lines below, indented more than n.
+  const block = (head, n) => {
+    const at = i, m = /^([|>])([+-]?)([1-9]?)([+-]?)$/.exec(head);
+    if (!m) fail(`"${head}" is not a block string header. Use |, |-, >, or >-.`, at);
+    const chomp = m[2] || m[4], lines = [];
+    let ci = m[3] ? n + Number(m[3]) : 0, end = at + 1;
+    for (let k = at + 1; k < L.length; k++) {
+      const l = L[k];
+      if (!l.trim()) { lines.push(''); continue; }
+      if (!ci) { ci = ind(l); if (ci <= n) break; }
+      if (ind(l) < ci) break;
+      lines.push(l.slice(ci)); end = k + 1;
+    }
+    let tail = 0;
+    while (lines.length && lines.at(-1) === '') { lines.pop(); tail++; }
+    i = end; // trailing blank lines are left for skip()
+    const text = m[1] === '|' ? lines.join('\n') : lines.reduce((a, l, k) => {
+      if (k === 0) return l;
+      if (l === '') return a + '\n';
+      const prev = lines[k - 1];
+      if (prev === '') return a + (/^\s/.test(l) ? '\n' : '') + l;
+      return a + (/^\s/.test(l) || /^\s/.test(prev) ? '\n' : ' ') + l;
+    }, '');
+    if (!lines.length) return '';
+    return chomp === '-' ? text : chomp === '+' ? text + '\n'.repeat(1 + tail) : text + '\n';
+  };
+  const seq = (n) => {
+    const arr = [];
+    for (;;) {
+      skip();
+      if (i >= L.length || marker(L[i])) break;
+      const k = ind(L[i]);
+      if (k < n) break;
+      if (k > n) fail('This line is indented more than the list item above it.');
+      const t = L[i].slice(n);
+      if (!/^-(\s|$)/.test(t)) break;
+      const rest = t.slice(1);
+      if (blank(rest)) { i++; arr.push(node(n)); continue; }
+      const col = n + 1 + ind(rest);
+      L[i] = ' '.repeat(col) + rest.trimStart();
+      arr.push(nodeAt(col, n));
+    }
+    return arr;
+  };
+  const map = (n) => {
+    const obj = {}, merges = [];
+    for (;;) {
+      skip();
+      if (i >= L.length || marker(L[i])) break;
+      const k = ind(L[i]);
+      if (k < n) break;
+      if (k > n) fail('This line is indented more than the key above it.');
+      const t = L[i].slice(n);
+      const m = keyAt(t);
+      if (!m) {
+        if (/^-(\s|$)/.test(t)) fail('A list item sits at the same level as the keys around it. Indent it under its key.');
+        if (/^\t/.test(L[i].slice(k)) || /^ *\t/.test(L[i])) fail('YAML does not allow tabs for indentation. Use spaces.');
+        fail(`Expected "key: value" here${/:\S/.test(t) ? '. A colon needs a space after it.' : '.'}`);
+      }
+      const p = props(clean(t.slice(m.len)).trim()), kl = i + 1;
+      let v;
+      if (!p.rest) {
+        i++; skip();
+        v = i < L.length && !marker(L[i]) && ind(L[i]) === n && /^-(\s|$)/.test(L[i].slice(n)) ? seq(n) : node(n);
+      } else v = inline(t.slice(m.len).replace(/^\s*((&|!)\S*\s+)*/, ''), n, p.tag);
+      v = withProps(p, v);
+      if (m.key === '<<' && v && typeof v === 'object') merges.push(...(Array.isArray(v) ? v : [v]));
+      else {
+        if (Object.hasOwn(obj, m.key)) warnings.push({ line: kl, msg: `The key "${m.key}" appears twice in the same map; the last value wins.` });
+        setKey(obj, m.key, v);
+      }
+    }
+    for (const src of merges) for (const [k, v] of Object.entries(src)) if (!Object.hasOwn(obj, k)) setKey(obj, k, v);
+    return obj;
+  };
+  // at: the node that starts at column col of line i (inside a list item or at the top). parent: the indent of its parent.
+  const nodeAt = (col, parent) => {
+    const t = L[i].slice(col);
+    if (/^-(\s|$)/.test(t)) return seq(col);
+    if (/^[&!]/.test(t)) {
+      const p = props(clean(t).trim());
+      if (!p.rest) { i++; return withProps(p, node(parent)); }
+      if (keyAt(p.rest)) { L[i] = ' '.repeat(col) + p.rest; return withProps(p, map(col)); }
+      return withProps(p, inline(t.replace(/^((&|!)\S*\s+)*/, ''), parent, p.tag));
+    }
+    if (keyAt(t)) return map(col);
+    return inline(t, parent, '');
+  };
+  const node = (parent) => {
+    skip();
+    if (i >= L.length || marker(L[i])) return null;
+    const n = ind(L[i]);
+    if (n <= parent) return null;
+    if (/^ *\t/.test(L[i])) fail('YAML does not allow tabs for indentation. Use spaces.');
+    return nodeAt(n, parent);
+  };
+  try {
+    const docs = [];
+    for (;;) {
+      skip();
+      while (i < L.length && /^%/.test(L[i])) { i++; skip(); }
+      if (i >= L.length) break;
+      if (/^---(\s|$)/.test(L[i])) {
+        const rest = L[i].slice(3).trim();
+        if (rest && rest[0] !== '#') L[i] = rest; else i++;
+      } else if (docs.length) fail('Expected --- before the next document.');
+      const top = i, doc = node(-1);
+      if (typeof doc === 'string' && /^[\w.-]+:\S/.test(doc)) warnings.push({ line: top + 1, msg: 'This whole document is read as one piece of text. If you meant a key, put a space after the colon.' });
+      docs.push(doc);
+      skip();
+      if (i < L.length && /^\.\.\.(\s|$)/.test(L[i])) i++;
+      else if (i < L.length && !/^---(\s|$)/.test(L[i])) fail(ind(L[i]) ? 'This line is indented, but nothing above it opens a block here.' : 'Expected "key: value" here, at the same level as the lines above.');
+    }
+    return { value: docs.length > 1 ? docs : docs[0] ?? null, docs: docs.length, warnings };
+  } catch (e) {
+    if (!e.yamlLine) throw e;
+    return { error: e.message, line: e.yamlLine };
+  }
+}
+// yamlDump writes JSON data as block YAML. Text that YAML (1.2 or 1.1) would read as something else is quoted.
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const yRisky = (s) => s === '' || /^[\s?:,[\]{}#&*!|>'"%@`]|^-(\s|$)|\s$|:\s|:$|\s#|^(---|\.\.\.)|[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\ufeff]/.test(s);
+const yTyped = (s) => yamlScalar(s) !== s || !!yaml11(s) || /^[-+]?\.(inf|Inf|INF)$|^\.(nan|NaN|NAN)$|^\d{4}-\d\d-\d\d/.test(s) || /^[-+]?0[0-7]+$/.test(s);
+export function yamlDump(v, indent = 2) {
+  const out = [], sp = (n) => ' '.repeat(n);
+  const empty = (x) => (Array.isArray(x) ? !x.length : isObj(x) && !Object.keys(x).length);
+  const leaf = (x) => (!Array.isArray(x) && !isObj(x)) || empty(x);
+  const str = (s, col) => {
+    if (s.includes('\n') && !/^[ \t]/.test(s) && !/[\r\u0000-\u0008\u000b-\u001f\u007f\ufeff]/.test(s) && /\S/.test(s)) {
+      const trail = /\n+$/.exec(s)?.[0].length ?? 0;
+      const body = s.replace(/\n+$/, '').split('\n').map((l) => (l ? sp(col) + l : ''));
+      return '|' + (trail === 0 ? '-' : trail > 1 ? '+' : '') + '\n' + body.join('\n') + (trail > 1 ? '\n'.repeat(trail - 1) : '');
+    }
+    return yRisky(s) || yTyped(s) || s.includes('\n') ? JSON.stringify(s) : s;
+  };
+  const leafText = (x, col) => (Array.isArray(x) ? '[]' : isObj(x) ? '{}' : x === null || x === undefined ? 'null' : typeof x === 'string' ? str(x, col) : String(x));
+  const keyText = (k) => (yRisky(k) || k.includes('\n') || /^(null|~|true|false)$/i.test(k) ? JSON.stringify(k) : k);
+  const write = (x, col, first) => {
+    let lead = first ?? sp(col);
+    const list = Array.isArray(x);
+    for (const [k, y] of list ? x.map((y) => ['-', y]) : Object.entries(x).map(([k, y]) => [keyText(k) + ':', y])) {
+      if (leaf(y)) out.push(`${lead}${k} ${leafText(y, col + indent)}`);
+      else if (list) write(y, col + indent, lead + '-' + sp(indent - 1));
+      else { out.push(lead + k); write(y, col + indent); }
+      lead = sp(col);
+    }
+  };
+  if (leaf(v)) return leafText(v, indent) + '\n';
+  write(v, 0);
+  return out.join('\n') + '\n';
+}
+
+// ---- Subnets ----
+const V4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+export const ip4Int = (s) => (V4.test(s) ? s.split('.').reduce((a, o) => a * 256 + Number(o), 0) : null);
+export const ip4Text = (n) => [24, 16, 8, 0].map((b) => Math.floor(n / 2 ** b) % 256).join('.');
+export function ip6Big(s) {
+  s = s.trim().replace(/%.*$/, ''); // a zone such as %eth0 is not part of the address
+  let tail = [];
+  const v4 = /:((\d+\.){3}\d+)$/.exec(s);
+  if (v4) { const n = ip4Int(v4[1]); if (n === null) return null; tail = [(n >>> 16).toString(16), (n & 0xffff).toString(16)]; s = s.slice(0, -v4[1].length) + '0:0'; }
+  if (!/^[0-9a-fA-F:]+$/.test(s) || (s.match(/::/g) || []).length > 1 || /:::/.test(s)) return null;
+  let parts;
+  if (s.includes('::')) {
+    const [a, b] = s.split('::');
+    const left = a ? a.split(':') : [], right = b ? b.split(':') : [];
+    const fill = 8 - left.length - right.length;
+    if (fill < 1) return null;
+    parts = [...left, ...Array(fill).fill('0'), ...right];
+  } else parts = s.split(':');
+  if (parts.length !== 8 || parts.some((p) => !/^[0-9a-fA-F]{1,4}$/.test(p))) return null;
+  if (tail.length) parts.splice(6, 2, ...tail);
+  return parts.reduce((a, p) => (a << 16n) | BigInt(parseInt(p, 16)), 0n);
+}
+export function ip6Text(n, full = false) {
+  const g = Array.from({ length: 8 }, (_, k) => Number((n >> BigInt(112 - 16 * k)) & 0xffffn));
+  if (full) return g.map((x) => x.toString(16).padStart(4, '0')).join(':');
+  let best = -1, len = 1; // RFC 5952: the longest run of two or more zero groups becomes ::
+  for (let k = 0; k < 8;) { if (g[k]) { k++; continue; } let e = k; while (e < 8 && !g[e]) e++; if (e - k > len) { best = k; len = e - k; } k = e; }
+  const hex = g.map((x) => x.toString(16));
+  if (best < 0) return hex.join(':');
+  return hex.slice(0, best).join(':') + '::' + hex.slice(best + len).join(':');
+}
+const v4Kind = (n) => {
+  const inR = (base, bits) => Math.floor(n / 2 ** (32 - bits)) === Math.floor(ip4Int(base) / 2 ** (32 - bits));
+  return [['0.0.0.0', 8, 'This network (not routable)'], ['10.0.0.0', 8, 'Private (RFC 1918)'], ['100.64.0.0', 10, 'Carrier-grade NAT (RFC 6598)'], ['127.0.0.0', 8, 'Loopback'],
+    ['169.254.0.0', 16, 'Link-local (no DHCP answer)'], ['172.16.0.0', 12, 'Private (RFC 1918)'], ['192.0.2.0', 24, 'Documentation (TEST-NET-1)'], ['192.168.0.0', 16, 'Private (RFC 1918)'],
+    ['198.18.0.0', 15, 'Benchmark testing'], ['198.51.100.0', 24, 'Documentation (TEST-NET-2)'], ['203.0.113.0', 24, 'Documentation (TEST-NET-3)'], ['224.0.0.0', 4, 'Multicast'],
+    ['255.255.255.255', 32, 'Broadcast'], ['240.0.0.0', 4, 'Reserved']].find(([b, bits]) => inR(b, bits))?.[2] ?? 'Public';
+};
+const v6Kind = (n) => {
+  const top = (bits) => n >> BigInt(128 - bits);
+  if (n === 0n) return 'Unspecified';
+  if (n === 1n) return 'Loopback';
+  if (top(96) === 0xffffn) return 'IPv4-mapped';
+  if (top(32) === 0x20010db8n) return 'Documentation';
+  if (top(10) === 0x3fan) return 'Link-local';
+  if (top(7) === 0x7en) return 'Unique local (private)';
+  if (top(8) === 0xffn) return 'Multicast';
+  if (top(3) === 1n) return 'Global unicast (public)';
+  return 'Reserved';
+};
+const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 || n === 1n ? '' : 's'}`;
+// subnetParse reads "10.0.0.7/24", "10.0.0.7 255.255.255.0", "2001:db8::1/48" or a bare address.
+export function subnetParse(text) {
+  const t = text.trim();
+  let m = /^([\d.]+)\s*(?:\/\s*(\d{1,2})|\s+([\d.]+))?$/.exec(t);
+  if (m) {
+    const ip = ip4Int(m[1]);
+    if (ip === null) return { error: `${m[1]} is not an IPv4 address. Each of the four parts is 0 to 255.` };
+    let p = 32;
+    if (m[2] != null) { p = Number(m[2]); if (p > 32) return { error: 'An IPv4 prefix is /0 to /32.' }; }
+    if (m[3] != null) {
+      const mask = ip4Int(m[3]);
+      if (mask === null) return { error: `${m[3]} is not a netmask.` };
+      const b = mask.toString(2).padStart(32, '0');
+      if (/01/.test(b)) {
+        const inv = (2 ** 32 - 1 - mask).toString(2).padStart(32, '0'); // a wildcard mask such as 0.0.0.255
+        if (/01/.test(inv)) return { error: `${m[3]} is not a valid netmask: its 1s must all come first, like 255.255.255.0.` };
+        p = inv.indexOf('0') < 0 ? 0 : inv.lastIndexOf('1') + 1;
+      } else p = b.indexOf('0') < 0 ? 32 : b.indexOf('0');
+    }
+    return { v: 4, ip, p };
+  }
+  m = /^([0-9a-fA-F:.]+(?:%\S+)?)\s*(?:\/\s*(\d{1,3}))?$/.exec(t);
+  if (m && m[1].includes(':')) {
+    const ip = ip6Big(m[1]);
+    if (ip === null) return { error: `${m[1]} is not an IPv6 address.` };
+    const p = m[2] == null ? 128 : Number(m[2]);
+    if (p > 128) return { error: 'An IPv6 prefix is /0 to /128.' };
+    return { v: 6, ip, p };
+  }
+  return { error: 'Type an address with a prefix, such as 192.168.1.10/24 or 2001:db8::/48.' };
+}
+export function subnetInfo(text) {
+  const r = subnetParse(text);
+  if (r.error) return r;
+  if (r.v === 4) {
+    const size = 2 ** (32 - r.p), net = Math.floor(r.ip / size) * size, last = net + size - 1;
+    const mask = 2 ** 32 - size, hosts = r.p >= 31 ? size : size - 2;
+    const first = r.p >= 31 ? net : net + 1, lastHost = r.p >= 31 ? last : last - 1;
+    const bin = (n) => n.toString(2).padStart(32, '0').replace(/(.{8})(?!$)/g, '$1.');
+    return {
+      ...r, net, last, size, kind: v4Kind(r.ip), bits: r.ip.toString(2).padStart(32, '0'),
+      rows: [
+        ['Network', `${ip4Text(net)}/${r.p}`], ['Netmask', ip4Text(mask)], ['Wildcard mask', ip4Text(size - 1), 'for ACLs and OSPF'],
+        ['First host', ip4Text(first)], ['Last host', ip4Text(lastHost)], ['Broadcast', r.p >= 31 ? 'none' : ip4Text(last)],
+        ['Usable hosts', hosts.toLocaleString('en-US'), r.p === 31 ? 'point-to-point link (RFC 3021)' : r.p === 32 ? 'a single address' : ''],
+        ['Total addresses', size.toLocaleString('en-US')], ['Type', v4Kind(r.ip)],
+        ['Binary', bin(r.ip)], ['Mask in binary', bin(mask)], ['Hex', '0x' + r.ip.toString(16).padStart(8, '0')], ['As a number', String(r.ip)],
+        ['Reverse DNS', ip4Text(r.ip).split('.').reverse().join('.') + '.in-addr.arpa'],
+      ],
+    };
+  }
+  const host = 128n - BigInt(r.p), size = 1n << host, net = (r.ip >> host) << host, last = net + size - 1n;
+  const nib = ip6Text(r.ip, true).replace(/:/g, '').split('').reverse().join('.');
+  return {
+    ...r, net, last, size, kind: v6Kind(r.ip), bits: r.ip.toString(2).padStart(128, '0'),
+    rows: [
+      ['Network', `${ip6Text(net)}/${r.p}`], ['Address, short', ip6Text(r.ip)], ['Address, full', ip6Text(r.ip, true)],
+      ['First address', ip6Text(net)], ['Last address', ip6Text(last)],
+      ['Total addresses', host > 64n ? `2^${host}` : size.toLocaleString('en-US'), host > 64n ? `${plural(1n << (host - 64n), '/64 network')}` : host === 64n ? 'one /64, the usual size for a LAN' : ''],
+      ['Type', v6Kind(r.ip)], ['Reverse DNS', nib + '.ip6.arpa'],
+    ],
+  };
+}
+// subnetSplit lists the networks of size /to inside the network (at most `max`).
+export function subnetSplit(info, to, max = 256) {
+  const bits = info.v === 4 ? 32 : 128;
+  if (to <= info.p || to > bits) return { list: [], count: 0 };
+  if (info.v === 4) {
+    const step = 2 ** (32 - to), count = 2 ** (to - info.p);
+    const list = Array.from({ length: Math.min(count, max) }, (_, k) => info.net + k * step).map((n) => [`${ip4Text(n)}/${to}`, `${ip4Text(n)} – ${ip4Text(n + step - 1)}`]);
+    return { list, count };
+  }
+  const step = 1n << BigInt(128 - to), count = 1n << BigInt(to - info.p);
+  const n = count < BigInt(max) ? Number(count) : max;
+  const list = Array.from({ length: n }, (_, k) => info.net + BigInt(k) * step).map((x) => [`${ip6Text(x)}/${to}`, `${ip6Text(x)} – ${ip6Text(x + step - 1n)}`]);
+  return { list, count };
+}
+
+// ---- chmod ----
+export function chmodParse(text) {
+  const t = text.trim().replace(/^chmod\s+/, '').split(/\s+/)[0] ?? '';
+  if (/^0?[0-7]{3,4}$/.test(t)) return parseInt(t, 8) & 0o7777;
+  const m = /^[-dlcbps]?([r-][w-][xsS-])([r-][w-][xsS-])([r-][w-][xtT-])[.+@]?$/.exec(t);
+  if (!m) return null;
+  let mode = 0;
+  m.slice(1).forEach((p, k) => {
+    const sh = 6 - 3 * k;
+    if (p[0] === 'r') mode |= 4 << sh;
+    if (p[1] === 'w') mode |= 2 << sh;
+    if (/[xst]/.test(p[2])) mode |= 1 << sh;
+    if (/[sStT]/.test(p[2])) mode |= [0o4000, 0o2000, 0o1000][k];
+  });
+  return mode;
+}
+const RWX = ['read', 'write', 'run'];
+export function chmodInfo(mode) {
+  const part = (k) => (mode >> (6 - 3 * k)) & 7;
+  const sym = [0, 1, 2].map((k) => {
+    const p = part(k), sp = mode & [0o4000, 0o2000, 0o1000][k], x = p & 1;
+    return (p & 4 ? 'r' : '-') + (p & 2 ? 'w' : '-') + (sp ? (k === 2 ? (x ? 't' : 'T') : (x ? 's' : 'S')) : x ? 'x' : '-');
+  }).join('');
+  const can = (p) => { const w = RWX.filter((_, b) => p & (4 >> b)); return w.length ? 'can ' + w.join(w.length > 2 ? ', ' : ' and ').replace(/, (\w+)$/, ' and $1') : 'has no access'; };
+  const who = ['Owner', 'Group', 'Others'];
+  const u = (p) => ['', 'x', 'w', 'wx', 'r', 'rx', 'rw', 'rwx'][p];
+  const special = (mode >> 9) & 7, oct = (special ? String(special) : '') + [0, 1, 2].map(part).join('');
+  const warnings = [];
+  if (part(2) & 2) warnings.push('Anyone on the machine can change this file. Use 755 or 644 unless you really need that.');
+  if (mode & 0o4000) warnings.push('setuid: the file runs with its owner\'s rights. Only use this on trusted programs.');
+  if (mode & 0o2000) warnings.push('setgid: the file runs with its group\'s rights (on a folder, new files take the folder\'s group).');
+  if (mode & 0o1000) warnings.push('Sticky bit: in a shared folder like /tmp, only a file\'s owner can delete it.');
+  if ((mode & 0o4000 || mode & 0o2000) && !(mode & 0o111)) warnings.push('setuid or setgid without x does nothing (ls shows a capital S).');
+  return {
+    octal: oct, symbolic: sym,
+    words: [0, 1, 2].map((k) => `${who[k]} ${k === 2 ? can(part(k)).replace('has no', 'have no') : can(part(k))}.`).join(' '),
+    ugo: [0, 1, 2].map((k) => `${'ugo'[k]}=${u(part(k))}`).join(',') + (mode & 0o4000 ? ',u+s' : '') + (mode & 0o2000 ? ',g+s' : '') + (mode & 0o1000 ? ',+t' : ''),
+    warnings,
+  };
+}
+
+// ---- HTML entities ----
+const HTML_NAMED = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+// htmlEncode escapes the five characters that matter in HTML; nonAscii also writes every other character as &#x…;.
+export const htmlEncode = (s, nonAscii = false) => {
+  const out = s.replace(/[&<>"']/g, (c) => HTML_NAMED[c]);
+  return nonAscii ? out.replace(/[^\x00-\x7f]/gu, (c) => `&#x${c.codePointAt(0).toString(16).toUpperCase()};`) : out;
+};
+export const htmlEntityCount = (s) => (s.match(/&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi) || []).length;
+export const HTML_COMMON = [['&amp;', '&', 'ampersand'], ['&lt;', '<', 'less than'], ['&gt;', '>', 'greater than'], ['&quot;', '"', 'double quote'], ['&#39;', "'", 'apostrophe (&apos; in HTML5)'],
+  ['&nbsp;', '\u00a0', 'no-break space'], ['&copy;', '©', 'copyright'], ['&reg;', '®', 'registered'], ['&trade;', '™', 'trademark'], ['&euro;', '€', 'euro'], ['&pound;', '£', 'pound'],
+  ['&yen;', '¥', 'yen'], ['&mdash;', '—', 'em dash'], ['&ndash;', '–', 'en dash'], ['&hellip;', '…', 'ellipsis'], ['&laquo;', '«', 'left angle quote'], ['&raquo;', '»', 'right angle quote'],
+  ['&deg;', '°', 'degree'], ['&times;', '×', 'multiply'], ['&divide;', '÷', 'divide'], ['&rarr;', '→', 'right arrow'], ['&larr;', '←', 'left arrow'], ['&check;', '✓', 'check mark'], ['&zwnj;', '\u200c', 'zero-width non-joiner']];
+
+// ---- String escape ----
+// One escaped form per row. JSON's escapes also work in JavaScript, Java, C#, Go and Python strings.
+export const ESCAPES = {
+  json: ['JSON, JS, Java, Go, C#', (s) => JSON.stringify(s)],
+  template: ['JS template literal', (s) => '`' + s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${') + '`'],
+  sql: ['SQL, PowerShell', (s) => `'${s.replace(/'/g, "''")}'`],
+  shell: ['Shell (bash, zsh)', (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`)],
+  regex: ['Regex, as plain text', (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')],
+  csv: ['CSV field', (s) => `"${s.replace(/"/g, '""')}"`],
+};
+export function unescapeString(s, kind) {
+  const t = s.trim();
+  const strip = (q) => (t.length > 1 && t[0] === t.at(-1) && q.includes(t[0]) ? t.slice(1, -1) : t);
+  if (kind === 'sql') return { out: strip("'").replace(/''/g, "'") };
+  if (kind === 'csv') return { out: strip('"').replace(/""/g, '"') };
+  if (kind === 'shell') {
+    let out = '', k = 0;
+    for (; k < t.length; k++) {
+      const c = t[k];
+      if (c === "'") { const e = t.indexOf("'", k + 1); if (e < 0) return { error: 'A single quote is never closed.' }; out += t.slice(k + 1, e); k = e; } else if (c === '"') {
+        let e = k + 1;
+        for (; e < t.length && t[e] !== '"'; e++) if (t[e] === '\\' && /["\\$`\n]/.test(t[e + 1])) { out += t[++e]; } else out += t[e];
+        if (e >= t.length) return { error: 'A double quote is never closed.' };
+        k = e;
+      } else if (c === '\\') out += t[++k] ?? ''; else out += c;
+    }
+    return { out };
+  }
+  if (kind === 'regex') return { out: t.replace(/\\(.)/g, '$1') };
+  // json / JavaScript: quotes are optional.
+  const body = strip('"\'`');
+  let out = '';
+  for (let k = 0; k < body.length; k++) {
+    if (body[k] !== '\\') { out += body[k]; continue; }
+    const c = body[++k];
+    const map = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' };
+    if (c in map && !(c === '0' && /\d/.test(body[k + 1] ?? ''))) out += map[c];
+    else if (c === 'x' && /^[0-9a-fA-F]{2}$/.test(body.slice(k + 1, k + 3))) { out += String.fromCharCode(parseInt(body.slice(k + 1, k + 3), 16)); k += 2; } else if (c === 'u' && body[k + 1] === '{') {
+      const e = body.indexOf('}', k);
+      const cp = parseInt(body.slice(k + 2, e), 16);
+      if (e < 0 || !(cp <= 0x10ffff)) return { error: `"\\u${body.slice(k + 1, k + 9)}" is not a valid escape.` };
+      out += String.fromCodePoint(cp); k = e;
+    } else if (c === 'u') {
+      const hex = body.slice(k + 1, k + 5);
+      if (!/^[0-9a-fA-F]{4}$/.test(hex)) return { error: `"\\u${hex}" needs four hex digits.` };
+      out += String.fromCharCode(parseInt(hex, 16)); k += 4;
+    } else if (c === '\n') { /* a line continuation */ } else if (c === undefined) return { error: 'The text ends with a lone backslash.' };
+    else out += c;
+  }
+  return { out };
+}
+
+// ---- HTTP status codes ----
+// Codes from the IANA registry (RFC 9110 and others), described in our own words. c: cacheable by default (RFC 9110 15.1).
+export const HTTP_STATUS = [
+  [100, 'Continue', 'The server got the request headers. The client can send the body now.'],
+  [101, 'Switching Protocols', 'The server is changing protocol as asked, for example to WebSocket.'],
+  [102, 'Processing', 'WebDAV: the request is still being worked on. Nothing has gone wrong yet.'],
+  [103, 'Early Hints', 'Sent before the final answer so the browser can start loading the linked files early.'],
+  [200, 'OK', 'It worked. The body holds the result.', 'c'],
+  [201, 'Created', 'A new resource was made. The Location header usually points to it.'],
+  [202, 'Accepted', 'The request was queued and will be handled later. It may still fail.'],
+  [203, 'Non-Authoritative Information', 'It worked, but a proxy changed the response on the way.', 'c'],
+  [204, 'No Content', 'It worked and there is nothing to send back. Common for DELETE and PUT.', 'c'],
+  [205, 'Reset Content', 'It worked. The client should clear the form or view it sent from.'],
+  [206, 'Partial Content', 'Here is the part of the file you asked for with a Range header. Used to resume downloads and stream video.', 'c'],
+  [207, 'Multi-Status', 'WebDAV: the body lists a separate status for each of several items.'],
+  [208, 'Already Reported', 'WebDAV: this item was listed earlier in the same reply.'],
+  [226, 'IM Used', 'The response is a delta applied to the current version (rarely used).'],
+  [300, 'Multiple Choices', 'There is more than one version to pick from.', 'c'],
+  [301, 'Moved Permanently', 'The resource has a new URL for good. Browsers and search engines update links. Clients may switch POST to GET.', 'c'],
+  [302, 'Found', 'The resource is at another URL for now. Clients may switch POST to GET; use 307 to stop that.'],
+  [303, 'See Other', 'Go to another URL with GET. Sent after a form POST so a refresh does not post again.'],
+  [304, 'Not Modified', 'Your cached copy is still current (after If-None-Match or If-Modified-Since). No body is sent.'],
+  [307, 'Temporary Redirect', 'Like 302, but the client must repeat the same method and body at the new URL.'],
+  [308, 'Permanent Redirect', 'Like 301, but the client must repeat the same method and body at the new URL.', 'c'],
+  [400, 'Bad Request', 'The server can\'t read the request: bad syntax, a broken JSON body, or a missing field.'],
+  [401, 'Unauthorized', 'You need to log in, or your token is missing or expired. The WWW-Authenticate header says how.'],
+  [402, 'Payment Required', 'Reserved. Some APIs use it when a plan has run out or a payment failed.'],
+  [403, 'Forbidden', 'The server knows who you are, but you are not allowed to do this. Logging in again will not help.'],
+  [404, 'Not Found', 'Nothing lives at this URL. Also used to hide something you may not see.', 'c'],
+  [405, 'Method Not Allowed', 'The URL exists but does not accept this method, such as POST on a read-only page. The Allow header lists what works.', 'c'],
+  [406, 'Not Acceptable', 'The server can\'t send any of the formats your Accept headers ask for.'],
+  [407, 'Proxy Authentication Required', 'Like 401, but you must log in to a proxy between you and the server.'],
+  [408, 'Request Timeout', 'The client took too long to send the request. It may try again.'],
+  [409, 'Conflict', 'The request clashes with the current state, such as an edit on an old version or a name already taken.'],
+  [410, 'Gone', 'It was here and was removed on purpose, for good. Search engines drop it faster than a 404.', 'c'],
+  [411, 'Length Required', 'Send a Content-Length header.'],
+  [412, 'Precondition Failed', 'An If-Match or If-Unmodified-Since header did not hold, so nothing was changed.'],
+  [413, 'Content Too Large', 'The request body is bigger than the server accepts. Was "Payload Too Large".'],
+  [414, 'URI Too Long', 'The URL is longer than the server accepts. Put the data in a POST body.', 'c'],
+  [415, 'Unsupported Media Type', 'The server does not take the body\'s format. Check the Content-Type header.'],
+  [416, 'Range Not Satisfiable', 'The Range asked for lies outside the file.'],
+  [417, 'Expectation Failed', 'The server can\'t meet the Expect header (usually Expect: 100-continue).'],
+  [418, "I'm a teapot", 'An April Fools\' joke from RFC 2324, kept as a reserved code. Some sites send it to bots.'],
+  [421, 'Misdirected Request', 'The request reached a server that can\'t answer for this host, often after HTTP/2 connection reuse.'],
+  [422, 'Unprocessable Content', 'The request is well formed but the data fails validation, such as an email field that is not an email.'],
+  [423, 'Locked', 'WebDAV: the resource is locked.'],
+  [424, 'Failed Dependency', 'WebDAV: this failed because an earlier step it depends on failed.'],
+  [425, 'Too Early', 'The server won\'t risk handling a request that might be replayed (TLS early data).'],
+  [426, 'Upgrade Required', 'Switch to another protocol, named in the Upgrade header, and try again.'],
+  [428, 'Precondition Required', 'The server wants a conditional request (If-Match) to avoid lost updates.'],
+  [429, 'Too Many Requests', 'Rate limited. Wait, then try again; the Retry-After header says how long.'],
+  [431, 'Request Header Fields Too Large', 'The headers are too big, often because of too many or too large cookies.'],
+  [451, 'Unavailable For Legal Reasons', 'Blocked for a legal reason, such as a court order. The number is a nod to Fahrenheit 451.'],
+  [500, 'Internal Server Error', 'Something broke on the server. It is not your fault; the server logs say more.'],
+  [501, 'Not Implemented', 'The server does not support this method at all.', 'c'],
+  [502, 'Bad Gateway', 'A proxy or load balancer got a bad answer from the server behind it. Often the app crashed or is restarting.'],
+  [503, 'Service Unavailable', 'The server is overloaded or down for maintenance. Retry-After may say when to try again.'],
+  [504, 'Gateway Timeout', 'A proxy waited too long for the server behind it. The app is slow or stuck.'],
+  [505, 'HTTP Version Not Supported', 'The server does not support this HTTP version.'],
+  [506, 'Variant Also Negotiates', 'The server is set up wrong: content negotiation loops on itself.'],
+  [507, 'Insufficient Storage', 'WebDAV: the server is out of space for this request.'],
+  [508, 'Loop Detected', 'WebDAV: the server found an endless loop while handling the request.'],
+  [510, 'Not Extended', 'More extensions are needed to handle the request (obsolete).'],
+  [511, 'Network Authentication Required', 'Log in to the network first, as on hotel or airport Wi-Fi.'],
+];
+export const HTTP_CLASS = { 1: 'Informational', 2: 'Success', 3: 'Redirect', 4: 'Client error', 5: 'Server error' };
+export function httpFind(q) {
+  const t = q.trim().toLowerCase();
+  if (!t) return HTTP_STATUS;
+  if (/^[1-5](\d{0,2}|xx)$/.test(t)) return HTTP_STATUS.filter(([c]) => String(c).startsWith(t.replace('xx', '')));
+  const words = t.split(/\s+/);
+  return HTTP_STATUS.filter(([c, n, d]) => words.every((w) => `${c} ${n} ${d}`.toLowerCase().includes(w)));
+}
+
+// ---- v5.2 tools: JSONPath, JSON Schema, Docker Compose, .env, TOML, XML, logs ----
+// own: sets a key as an own property, so a key named __proto__ stays plain data.
+const own = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+const jKind = (x) => (x === null ? 'null' : Array.isArray(x) ? 'array' : typeof x === 'bigint' ? 'integer' : typeof x === 'number' ? (Number.isInteger(x) ? 'integer' : 'number') : typeof x);
+// pathText: ['a', 0, 'b c'] -> $.a[0]['b c']
+export const pathText = (p) => '$' + p.map((k) => (typeof k === 'number' ? `[${k}]` : /^[A-Za-z_$][\w$]*$/.test(k) ? '.' + k : `['${k.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}']`)).join('');
+
+// jsonPath: run a JSONPath query (RFC 9535, plus the older ?() filter form) on a value.
+// Filters are parsed into small functions, never eval'd. Returns {matches: [{path, value}]} or {error}.
+const NONE = Symbol('none');
+export function jsonPath(root, query) {
+  let q = String(query).trim();
+  if (!q) return { matches: [] };
+  if (q[0] !== '$') q = (q[0] === '.' || q[0] === '[' ? '$' : '$.') + q;
+  let i = 1;
+  const fail = (m) => { throw Object.assign(new Error(m), { jp: true }); };
+  const ws = () => { while (q[i] === ' ') i++; };
+  const eat = (t) => { ws(); if (q.startsWith(t, i)) { i += t.length; return true; } return false; };
+  const NAME = /[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff-]*/y;
+  const name = () => { NAME.lastIndex = i; const m = NAME.exec(q); if (!m) fail(`Expected a key name after "${q.slice(0, i)}".`); i = NAME.lastIndex; return m[0]; };
+  const str = () => {
+    const c = q[i]; let s = '', j = i + 1;
+    for (; j < q.length && q[j] !== c; j++) { if (q[j] === '\\') { j++; s += { n: '\n', t: '\t' }[q[j]] ?? q[j]; } else s += q[j]; }
+    if (j >= q.length) fail('A quoted name is not closed.');
+    i = j + 1; return s;
+  };
+  const int = () => { const re = /-?\d+/y; re.lastIndex = i; const m = re.exec(q); if (!m) return null; i = re.lastIndex; return Number(m[0]); };
+  const child = () => (q[i] === '*' ? (i++, { w: 1 }) : { n: name() });
+  const segments = () => {
+    const segs = [];
+    for (;;) {
+      if (q.startsWith('..', i)) { i += 2; segs.push({ d: true, s: q[i] === '[' ? (i++, sels()) : [child()] }); }
+      else if (q[i] === '.') { i++; segs.push({ s: [child()] }); }
+      else if (q[i] === '[') { i++; segs.push({ s: sels() }); }
+      else return segs;
+    }
+  };
+  const sels = () => {
+    const list = [];
+    do {
+      ws();
+      const c = q[i];
+      if (c === "'" || c === '"') list.push({ n: str() });
+      else if (c === '*') { i++; list.push({ w: 1 }); }
+      else if (c === '?') { i++; list.push({ f: or() }); }
+      else {
+        const a = int(); ws();
+        if (q[i] === ':') {
+          i++; ws(); const b = int(); ws(); let st = 1;
+          if (q[i] === ':') { i++; ws(); st = int() ?? 1; }
+          list.push({ sl: [a, b, st] });
+        } else if (a === null) fail(`Unexpected "${c ?? 'end'}" inside [ ].`);
+        else list.push({ x: a });
+      }
+      ws();
+    } while (q[i] === ',' && ++i);
+    if (q[i] !== ']') fail('Expected ] to close the brackets.');
+    i++;
+    return list;
+  };
+  const regex = () => {
+    ws(); let src, fl = '';
+    if (q[i] === '/') {
+      let j = i + 1;
+      for (; j < q.length && q[j] !== '/'; j++) if (q[j] === '\\') j++;
+      if (j >= q.length) fail('A /regex/ is not closed.');
+      src = q.slice(i + 1, j); i = j + 1;
+      const f = /[a-z]*/y; f.lastIndex = i; fl = f.exec(q)[0]; i = f.lastIndex;
+    } else if (q[i] === "'" || q[i] === '"') src = str();
+    else fail('Expected a /regex/ after =~.');
+    try { return new RegExp(src, fl.replace(/[gy]/g, '')); } catch (e) { return fail('That regex is not valid: ' + e.message); }
+  };
+  const operand = () => {
+    ws();
+    const c = q[i];
+    if (c === '@' || c === '$') { i++; const segs = segments(); return { path: true, get: (n) => run(c === '@' ? [n] : [{ v: root, p: [] }], segs) }; }
+    if (c === "'" || c === '"') { const v = str(); return { get: () => [{ v }] }; }
+    const re = /-?\d+(\.\d+)?([eE][+-]?\d+)?|true|false|null/y; re.lastIndex = i;
+    const m = re.exec(q);
+    if (!m) fail(`Unexpected "${c ?? 'end'}" in the filter.`);
+    i = re.lastIndex;
+    const v = JSON.parse(m[0]);
+    return { get: () => [{ v }] };
+  };
+  const one = (l) => (l.length === 1 ? l[0].v : NONE);
+  const not = () => {
+    ws();
+    if (q[i] === '!' && q[i + 1] !== '=') { i++; const f = not(); return (n) => !f(n); }
+    if (q[i] === '(') { i++; const f = or(); if (!eat(')')) fail('Expected ) to close the brackets.'); return f; }
+    const left = operand(); ws();
+    const ops = /==|!=|<=|>=|<|>|=~/y; ops.lastIndex = i;
+    const op = ops.exec(q)?.[0];
+    if (!op) { if (!left.path) fail('Expected a test, like @.price < 10.'); return (n) => left.get(n).length > 0; }
+    i += op.length;
+    if (op === '=~') { const re = regex(); return (n) => { const v = one(left.get(n)); return typeof v === 'string' && re.test(v); }; }
+    const right = operand();
+    return (n) => jpCompare(one(left.get(n)), op, one(right.get(n)));
+  };
+  const and = () => { let f = not(); while (eat('&&')) { const l = f, r = not(); f = (n) => l(n) && r(n); } return f; };
+  const or = () => { let f = and(); while (eat('||')) { const l = f, r = and(); f = (n) => l(n) || r(n); } return f; };
+  const kids = (v) => (Array.isArray(v) ? v.map((x, k) => [k, x]) : isObj(v) ? Object.entries(v) : []);
+  const pick = (n, sel, out) => {
+    const v = n.v;
+    if ('n' in sel) {
+      if (isObj(v) && Object.hasOwn(v, sel.n)) out.push({ v: v[sel.n], p: [...n.p, sel.n] });
+      else if (sel.n === 'length' && (Array.isArray(v) || typeof v === 'string')) out.push({ v: v.length, p: [...n.p, 'length'] });
+    } else if (sel.w) for (const [k, x] of kids(v)) out.push({ v: x, p: [...n.p, k] });
+    else if ('x' in sel) { if (Array.isArray(v)) { const k = sel.x < 0 ? v.length + sel.x : sel.x; if (k >= 0 && k < v.length) out.push({ v: v[k], p: [...n.p, k] }); } }
+    else if (sel.sl) { if (Array.isArray(v)) for (const k of sliceIdx(v.length, ...sel.sl)) out.push({ v: v[k], p: [...n.p, k] }); }
+    else for (const [k, x] of kids(v)) { const c = { v: x, p: [...n.p, k] }; if (sel.f(c)) out.push(c); }
+  };
+  const run = (nodes, segs) => {
+    for (const seg of segs) {
+      const out = [];
+      const visit = (n) => { for (const sel of seg.s) pick(n, sel, out); if (seg.d) for (const [k, x] of kids(n.v)) visit({ v: x, p: [...n.p, k] }); };
+      for (const n of nodes) visit(n);
+      nodes = out;
+    }
+    return nodes;
+  };
+  try {
+    const segs = segments(); ws();
+    if (i < q.length) fail(`Unexpected "${q[i]}" after "${q.slice(0, i)}".`);
+    return { matches: run([{ v: root, p: [] }], segs).map((n) => ({ path: pathText(n.p), value: n.v })) };
+  } catch (e) {
+    if (!e.jp) throw e;
+    return { error: e.message };
+  }
+}
+function sliceIdx(len, a, b, st) {
+  const out = [];
+  if (!st) return out;
+  const norm = (x) => (x < 0 ? x + len : x);
+  const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
+  if (st > 0) for (let k = clamp(norm(a ?? 0), 0, len), hi = clamp(norm(b ?? len), 0, len); k < hi; k += st) out.push(k);
+  else for (let k = clamp(norm(a ?? len - 1), -1, len - 1), lo = clamp(b === null ? -1 : norm(b), -1, len - 1); k > lo; k += st) out.push(k);
+  return out;
+}
+const jpSame = (a, b) => a === b || (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null && jsonText(a) === jsonText(b));
+function jpCompare(a, op, b) {
+  if (op === '==') return jpSame(a, b);
+  if (op === '!=') return !jpSame(a, b);
+  const num = (x) => typeof x === 'number' || typeof x === 'bigint';
+  if (!(num(a) && num(b)) && !(typeof a === 'string' && typeof b === 'string')) return (op === '<=' || op === '>=') && jpSame(a, b);
+  return op === '<' ? a < b : op === '<=' ? a <= b : op === '>' ? a > b : a >= b;
+}
+
+// jsonSchemaCheck: validate a value against a JSON Schema (draft 4 to 2020-12, the keywords people use).
+// Only local "#/..." refs are followed: a schema never makes the page fetch anything.
+// Returns {errors: [{path, msg}], skipped: [refs not followed], unknown: [keywords it doesn't know]}.
+const SCHEMA_CHECKED = new Set('$ref type enum const properties required additionalProperties patternProperties propertyNames minProperties maxProperties dependentRequired dependentSchemas dependencies items prefixItems additionalItems contains minContains maxContains minItems maxItems uniqueItems minLength maxLength pattern format minimum maximum exclusiveMinimum exclusiveMaximum multipleOf allOf anyOf oneOf not if then else'.split(' '));
+const SCHEMA_NOTES = new Set('$schema $id id $defs definitions $comment $anchor $dynamicAnchor $dynamicRef $vocabulary title description default examples deprecated readOnly writeOnly nullable discriminator xml externalDocs example contentMediaType contentEncoding contentSchema unevaluatedProperties unevaluatedItems'.split(' '));
+const FORMATS = {
+  email: (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s),
+  'date-time': (s) => /^\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d:\d\d(\.\d+)?([Zz]|[+-]\d\d:\d\d)$/.test(s) && !Number.isNaN(Date.parse(s.replace(' ', 'T'))),
+  date: (s) => /^\d{4}-\d\d-\d\d$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s),
+  time: (s) => /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?([Zz]|[+-]\d\d:\d\d)?$/.test(s),
+  uri: (s) => /^[a-zA-Z][a-zA-Z\d+.-]*:\S*$/.test(s),
+  'uri-reference': (s) => !/\s/.test(s),
+  uuid: (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s),
+  ipv4: (s) => ip4Int(s) !== null && /^\d+(\.\d+){3}$/.test(s),
+  ipv6: (s) => s.includes(':') && ip6Big(s) !== null,
+  hostname: (s) => s.length <= 253 && /^(?!-)[a-z\d-]{1,63}(?<!-)(\.(?!-)[a-z\d-]{1,63}(?<!-))*\.?$/i.test(s),
+  regex: (s) => { try { new RegExp(s, 'u'); return true; } catch { return false; } },
+};
+export function jsonSchemaCheck(schema, value) {
+  const skipped = new Set(), unknown = new Set(), regexes = new Map();
+  const rx = (p) => { if (!regexes.has(p)) { try { regexes.set(p, new RegExp(p, 'u')); } catch { regexes.set(p, null); } } return regexes.get(p); };
+  const resolve = (r) => {
+    if (r === '#') return schema;
+    if (typeof r !== 'string' || !r.startsWith('#/')) return undefined;
+    let s = schema;
+    for (const part of r.slice(2).split('/')) { const k = decodeURIComponent(part).replace(/~1/g, '/').replace(/~0/g, '~'); s = isObj(s) || Array.isArray(s) ? (Object.hasOwn(s, k) ? s[k] : undefined) : undefined; }
+    return s;
+  };
+  const short = (x) => { const t = jsonText(x); return t.length > 40 ? t.slice(0, 37) + '…' : t; };
+  const check = (s, v, path, depth) => {
+    const errs = [];
+    const add = (msg, p = path) => errs.push({ path: p, msg });
+    if (s === false) { add('Nothing is allowed here (the schema is false).'); return errs; }
+    if (!isObj(s)) return errs;
+    if (depth > 100) { add('The schema refers to itself without end (a $ref loop).'); return errs; }
+    const sub = (ss, vv, pp) => check(ss, vv, pp, depth + 1);
+    const ok = (ss, vv) => !sub(ss, vv, path).length;
+    for (const k of Object.keys(s)) if (!SCHEMA_CHECKED.has(k) && !SCHEMA_NOTES.has(k) && !k.startsWith('x-')) unknown.add(k);
+    if (s.$ref !== undefined) { const r = resolve(s.$ref); if (r === undefined) skipped.add(String(s.$ref)); else errs.push(...sub(r, v, path)); }
+    const t = jKind(v);
+    if (s.type !== undefined) {
+      const ts = [].concat(s.type);
+      if (!ts.some((x) => x === t || (x === 'number' && t === 'integer'))) add(`Should be ${ts.join(' or ')}, but it is ${t === 'integer' ? 'a number' : t === 'array' || t === 'object' ? 'an ' + t : t === 'null' ? 'null' : 'a ' + t}.`);
+    }
+    if (Array.isArray(s.enum) && !s.enum.some((x) => jpSame(x, v))) add(`Should be one of ${s.enum.slice(0, 8).map(short).join(', ')}${s.enum.length > 8 ? ', …' : ''}.`);
+    if (Object.hasOwn(s, 'const') && !jpSame(s.const, v)) add(`Should be ${short(s.const)}.`);
+    if (t === 'string') {
+      const n = [...v].length;
+      if (n < s.minLength) add(`Too short: ${n} characters, at least ${s.minLength}.`);
+      if (n > s.maxLength) add(`Too long: ${n} characters, at most ${s.maxLength}.`);
+      if (typeof s.pattern === 'string' && rx(s.pattern) && !rx(s.pattern).test(v)) add(`Doesn't match the pattern ${s.pattern}.`);
+      if (typeof s.format === 'string' && FORMATS[s.format] && !FORMATS[s.format](v)) add(`Not a valid ${s.format}.`);
+    }
+    if (t === 'number' || t === 'integer') {
+      const n = Number(v);
+      const exMin = s.exclusiveMinimum === true ? s.minimum : typeof s.exclusiveMinimum === 'number' ? s.exclusiveMinimum : undefined;
+      const exMax = s.exclusiveMaximum === true ? s.maximum : typeof s.exclusiveMaximum === 'number' ? s.exclusiveMaximum : undefined;
+      if (typeof s.minimum === 'number' && s.exclusiveMinimum !== true && n < s.minimum) add(`Should be ${s.minimum} or more.`);
+      if (typeof s.maximum === 'number' && s.exclusiveMaximum !== true && n > s.maximum) add(`Should be ${s.maximum} or less.`);
+      if (exMin !== undefined && n <= exMin) add(`Should be more than ${exMin}.`);
+      if (exMax !== undefined && n >= exMax) add(`Should be less than ${exMax}.`);
+      if (typeof s.multipleOf === 'number' && s.multipleOf > 0) { const r = n / s.multipleOf; if (Math.abs(r - Math.round(r)) > 1e-9) add(`Should be a multiple of ${s.multipleOf}.`); }
+    }
+    if (t === 'array') {
+      if (v.length < s.minItems) add(`Too few items: ${v.length}, at least ${s.minItems}.`);
+      if (v.length > s.maxItems) add(`Too many items: ${v.length}, at most ${s.maxItems}.`);
+      if (s.uniqueItems === true) { const seen = new Map(); v.forEach((x, k) => { const key = jsonText(x); if (seen.has(key)) add(`Items ${seen.get(key)} and ${k} are the same; items must be unique.`); else seen.set(key, k); }); }
+      const tuple = Array.isArray(s.prefixItems) ? s.prefixItems : Array.isArray(s.items) ? s.items : [];
+      tuple.forEach((ps, k) => { if (k < v.length) errs.push(...sub(ps, v[k], [...path, k])); });
+      const rest = Array.isArray(s.items) ? s.additionalItems : Array.isArray(s.prefixItems) || !Array.isArray(s.items) ? s.items : undefined;
+      if (rest !== undefined) for (let k = tuple.length; k < v.length; k++) { if (rest === false) { add(`Item ${k} is not allowed; the list allows ${tuple.length} item${tuple.length === 1 ? '' : 's'}.`); break; } errs.push(...sub(rest, v[k], [...path, k])); }
+      if (s.contains !== undefined) {
+        const n = v.filter((x) => ok(s.contains, x)).length, min = s.minContains ?? 1;
+        if (n < min) add(min === 1 ? 'No item matches "contains".' : `Only ${n} items match "contains", at least ${min}.`);
+        if (n > s.maxContains) add(`${n} items match "contains", at most ${s.maxContains}.`);
+      }
+    }
+    if (t === 'object') {
+      const keys = Object.keys(v);
+      if (Array.isArray(s.required)) for (const k of s.required) if (!Object.hasOwn(v, k)) add(`Missing required property "${k}".`);
+      if (keys.length < s.minProperties) add(`Too few properties: ${keys.length}, at least ${s.minProperties}.`);
+      if (keys.length > s.maxProperties) add(`Too many properties: ${keys.length}, at most ${s.maxProperties}.`);
+      const props = isObj(s.properties) ? s.properties : {}, pats = isObj(s.patternProperties) ? Object.entries(s.patternProperties) : [];
+      for (const k of keys) {
+        let seen = false;
+        if (Object.hasOwn(props, k)) { seen = true; errs.push(...sub(props[k], v[k], [...path, k])); }
+        for (const [p, ps] of pats) if (rx(p)?.test(k)) { seen = true; errs.push(...sub(ps, v[k], [...path, k])); }
+        if (!seen && s.additionalProperties !== undefined) {
+          if (s.additionalProperties === false) add(`Property "${k}" is not allowed here.`);
+          else errs.push(...sub(s.additionalProperties, v[k], [...path, k]));
+        }
+        if (s.propertyNames !== undefined) for (const e of sub(s.propertyNames, k, path)) add(`Property name "${k}": ${e.msg}`);
+      }
+      const deps = { ...(isObj(s.dependencies) ? s.dependencies : {}), ...(isObj(s.dependentRequired) ? s.dependentRequired : {}), ...(isObj(s.dependentSchemas) ? s.dependentSchemas : {}) };
+      for (const [k, d] of Object.entries(deps)) {
+        if (!Object.hasOwn(v, k)) continue;
+        if (Array.isArray(d)) { for (const r of d) if (!Object.hasOwn(v, r)) add(`"${r}" is required when "${k}" is set.`); }
+        else errs.push(...sub(d, v, path));
+      }
+    }
+    if (Array.isArray(s.allOf)) for (const ss of s.allOf) errs.push(...sub(ss, v, path));
+    const best = (list) => list.map((ss) => sub(ss, v, path)).sort((a, b) => a.length - b.length)[0] || [];
+    if (Array.isArray(s.anyOf) && !s.anyOf.some((ss) => ok(ss, v))) { add(`Matches none of the ${s.anyOf.length} options in anyOf. The closest one says:`); errs.push(...best(s.anyOf)); }
+    if (Array.isArray(s.oneOf)) {
+      const n = s.oneOf.filter((ss) => ok(ss, v)).length;
+      if (n === 0) { add(`Matches none of the ${s.oneOf.length} options in oneOf. The closest one says:`); errs.push(...best(s.oneOf)); }
+      if (n > 1) add(`Matches ${n} of the options in oneOf; it should match exactly one.`);
+    }
+    if (s.not !== undefined && ok(s.not, v)) add('Matches the schema in "not", so it is not allowed.');
+    if (s.if !== undefined) { const then = ok(s.if, v) ? s.then : s.else; if (then !== undefined) errs.push(...sub(then, v, path)); }
+    return errs;
+  };
+  const errors = check(schema, value, [], 0).map((e) => ({ path: pathText(e.path), msg: e.msg }));
+  return { errors, skipped: [...skipped], unknown: [...unknown] };
+}
+// jsonSchemaInfer: a starting schema from a sample: types, properties, and the keys every sample has as required.
+export function jsonSchemaInfer(value) {
+  const infer = (xs) => {
+    let types = [...new Set(xs.map(jKind))];
+    if (types.includes('number')) types = types.filter((t) => t !== 'integer');
+    const s = { type: types.length === 1 ? types[0] : types };
+    const objs = xs.filter(isObj);
+    if (objs.length) {
+      const props = new Map();
+      for (const o of objs) for (const [k, x] of Object.entries(o)) { if (!props.has(k)) props.set(k, []); props.get(k).push(x); }
+      s.properties = Object.fromEntries([...props].map(([k, v]) => [k, infer(v)]));
+      const req = [...props].filter(([, v]) => v.length === objs.length).map(([k]) => k);
+      if (req.length) s.required = req;
+    }
+    const all = xs.filter(Array.isArray).flat();
+    if (all.length) s.items = infer(all);
+    return s;
+  };
+  return { $schema: 'https://json-schema.org/draft/2020-12/schema', ...infer([value]) };
+}
+
+// closest: the word in list nearest to w (at most 2 edits away), for "did you mean" hints.
+function closest(w, list) {
+  const d = (a, b) => {
+    const row = Array.from({ length: b.length + 1 }, (_, k) => k);
+    for (let x = 1; x <= a.length; x++) {
+      let prev = row[0]; row[0] = x;
+      for (let y = 1; y <= b.length; y++) { const tmp = row[y]; row[y] = Math.min(row[y] + 1, row[y - 1] + 1, prev + (a[x - 1] === b[y - 1] ? 0 : 1)); prev = tmp; }
+    }
+    return row[b.length];
+  };
+  let best = '', bd = 3;
+  for (const c of list) { const n = d(w.toLowerCase(), c); if (n < bd) { bd = n; best = c; } }
+  return best;
+}
+const COMPOSE_TOP = 'version name services networks volumes configs secrets include models'.split(' ');
+const COMPOSE_SERVICE = 'annotations attach blkio_config build cap_add cap_drop cgroup cgroup_parent command configs container_name cpu_count cpu_percent cpu_period cpu_quota cpu_rt_period cpu_rt_runtime cpu_shares cpus cpuset credential_spec depends_on deploy develop device_cgroup_rules devices dns dns_opt dns_search domainname driver_opts entrypoint env_file environment expose extends external_links extra_hosts gpus group_add healthcheck hostname image init ipc isolation labels label_file links logging mac_address mem_limit mem_reservation mem_swappiness memswap_limit models network_mode networks oom_kill_disable oom_score_adj pid pids_limit platform ports post_start pre_stop privileged profiles provider pull_policy read_only restart runtime scale secrets security_opt shm_size stdin_open stop_grace_period stop_signal storage_opt sysctls tmpfs tty ulimits use_api_socket user userns_mode uts volumes volumes_from working_dir'.split(' ');
+// composeCheck: read a docker-compose file and list mistakes Compose would reject or that bite later.
+// Returns {error, line} when the YAML itself is broken, else {problems: [{level, msg, line}], services: [{name, image, ports, deps}]}.
+export function composeCheck(text) {
+  const y = yamlParse(text);
+  if (y.error) return y;
+  const L = String(text).replace(/\r\n?/g, '\n').split('\n');
+  const problems = y.warnings.map((w) => ({ level: 'warn', msg: w.msg, line: w.line }));
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // lineOf: the first line at or after `from` that sets `key:` (a ponytail: good enough for normal files, not for flow style).
+  const lineOf = (key, from = 0) => { const re = new RegExp(`^\\s*(-\\s+)?["']?${esc(String(key))}["']?\\s*:`); for (let k = from; k < L.length; k++) if (re.test(L[k])) return k + 1; return 0; };
+  const err = (msg, line = 0) => problems.push({ level: 'error', msg, line });
+  const warn = (msg, line = 0) => problems.push({ level: 'warn', msg, line });
+  const hint = (w, list) => { const c = closest(w, list); return c ? ` Did you mean ${c}?` : ''; };
+  const doc = Array.isArray(y.value) && y.docs > 1 ? y.value[0] : y.value;
+  if (!isObj(doc)) { err('The file should start with keys such as services:.', 1); return { problems, services: [] }; }
+  for (const k of Object.keys(doc)) if (!COMPOSE_TOP.includes(k) && !k.startsWith('x-')) err(`Unknown top-level key "${k}".${hint(k, COMPOSE_TOP)}`, lineOf(k));
+  if ('version' in doc) warn('"version" is obsolete: Compose ignores it and prints a warning. You can delete the line.', lineOf('version'));
+  const S = doc.services;
+  if (!isObj(S) || !Object.keys(S).length) { if (!doc.include) err('There is no services: section, so Compose has nothing to run.', lineOf('services')); return { problems, services: [] }; }
+  const sLine = lineOf('services');
+  const named = (x) => (isObj(x) ? Object.keys(x) : []);
+  const nets = named(doc.networks), vols = named(doc.volumes), secrets = named(doc.secrets), configs = named(doc.configs);
+  const hostPorts = new Map(), containerNames = new Map(), services = [];
+  const deps = {};
+  for (const [name, svc] of Object.entries(S)) {
+    const at = lineOf(name, sLine) || sLine;
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) err(`Service name "${name}" may only use letters, digits, _ . and -.`, at);
+    if (!isObj(svc)) { err(`Service "${name}" is empty; give it an image: or a build:.`, at); continue; }
+    const kl = (k) => lineOf(k, at - 1) || at;
+    for (const k of Object.keys(svc)) if (!COMPOSE_SERVICE.includes(k) && !k.startsWith('x-')) err(`Service "${name}" has an unknown key "${k}".${hint(k, COMPOSE_SERVICE)}`, kl(k));
+    if (!svc.image && !svc.build && !svc.extends && !svc.provider) err(`Service "${name}" needs an image: or a build:.`, at);
+    if (typeof svc.image === 'string' && !svc.image.includes('$') && !/[:@]/.test(svc.image.split('/').pop())) warn(`Service "${name}" uses ${svc.image} without a tag, so it gets "latest". Pin a version, like ${svc.image}:1.2, so every start gets the same image.`, kl('image'));
+    if (svc.restart !== undefined && !/^(no|always|unless-stopped|on-failure(:\d+)?)$/.test(String(svc.restart))) err(`Service "${name}": restart must be no, always, on-failure or unless-stopped, not "${svc.restart}".`, kl('restart'));
+    if (svc.container_name) { const o = containerNames.get(svc.container_name); if (o) err(`Services "${o}" and "${name}" both use container_name "${svc.container_name}"; names must be unique.`, kl('container_name')); else containerNames.set(svc.container_name, name); }
+    const ports = [];
+    for (const p of [].concat(svc.ports ?? [])) {
+      let host = '', cont = '', proto = 'tcp', ip = '';
+      if (isObj(p)) { host = String(p.published ?? ''); cont = String(p.target ?? ''); proto = p.protocol || 'tcp'; ip = p.host_ip || ''; }
+      else {
+        if (String(p).includes('$')) { ports.push(String(p)); continue; }
+        const m = /^(?:(\[[^\]]+\]|\d+\.\d+\.\d+\.\d+):)?(?:([\d-]*):)?([\d-]+)(?:\/(tcp|udp|sctp))?$/.exec(String(p));
+        if (!m) { err(`Service "${name}": port "${p}" is not valid. Use "HOST:CONTAINER", like "8080:80".`, kl('ports')); continue; }
+        [, ip = '', host = '', cont, proto = 'tcp'] = m;
+      }
+      const bad = [host, cont].filter(Boolean).flatMap((x) => x.split('-')).some((x) => !/^\d+$/.test(x) || +x < 1 || +x > 65535);
+      if (bad || !cont) { err(`Service "${name}": port "${isObj(p) ? jsonText(p) : p}" is out of range; ports run from 1 to 65535.`, kl('ports')); continue; }
+      ports.push(host ? `${host}→${cont}` : cont);
+      if (host) { const key = `${ip}|${host}/${proto}`, o = hostPorts.get(key); if (o && o !== name) err(`Host port ${host} is used by both "${o}" and "${name}"; only one can have it.`, kl('ports')); else hostPorts.set(key, name); }
+    }
+    const dl = isObj(svc.depends_on) ? Object.keys(svc.depends_on) : Array.isArray(svc.depends_on) ? svc.depends_on.map(String) : [];
+    deps[name] = dl;
+    for (const d of dl) {
+      if (d === name) err(`Service "${name}" depends on itself.`, kl('depends_on'));
+      else if (!Object.hasOwn(S, d)) err(`Service "${name}" depends on "${d}", which is not a service.${hint(d, Object.keys(S))}`, kl('depends_on'));
+      const c = isObj(svc.depends_on) && isObj(svc.depends_on[d]) ? svc.depends_on[d].condition : undefined;
+      if (c !== undefined && !['service_started', 'service_healthy', 'service_completed_successfully'].includes(c)) err(`Service "${name}": condition "${c}" is not valid. Use service_started, service_healthy or service_completed_successfully.`, kl('condition'));
+    }
+    const sn = isObj(svc.networks) ? Object.keys(svc.networks) : Array.isArray(svc.networks) ? svc.networks.map(String) : [];
+    for (const n of sn) if (n !== 'default' && !nets.includes(n)) err(`Service "${name}" uses network "${n}", which is not listed under the top-level networks key.`, kl('networks'));
+    for (const v of [].concat(svc.volumes ?? [])) {
+      let src = '';
+      if (isObj(v)) { if (!v.type || v.type === 'volume') src = v.source || ''; } else if (String(v).includes(':') && !/^[A-Za-z]:[\\/]/.test(String(v))) src = String(v).split(':')[0];
+      if (src && !/^[./~$]/.test(src) && !vols.includes(src)) err(`Service "${name}" uses volume "${src}", which is not listed under the top-level volumes key. For a folder on your computer, start the path with ./ instead.`, kl('volumes'));
+    }
+    for (const [k, list] of [['secrets', secrets], ['configs', configs]]) for (const x of [].concat(svc[k] ?? [])) { const n = isObj(x) ? x.source : String(x); if (n && !list.includes(n)) err(`Service "${name}" uses ${k.slice(0, -1)} "${n}", which is not listed under the top-level ${k} key.`, kl(k)); }
+    if (Array.isArray(svc.environment)) for (const e of svc.environment) if (!/^[^=\s]+(=|$)/.test(String(e))) err(`Service "${name}": environment item "${e}" should be KEY=value.`, kl('environment'));
+    services.push({ name, image: svc.image ? String(svc.image) : svc.build ? 'built from ' + (typeof svc.build === 'string' ? svc.build : svc.build.context || '.') : '', ports, deps: dl });
+  }
+  // depends_on loops
+  const state = {}, loopAt = [];
+  const walk = (n, trail) => { if (state[n] === 2 || !deps[n]) return; if (state[n] === 1) { loopAt.push([...trail.slice(trail.indexOf(n)), n]); return; } state[n] = 1; for (const d of deps[n]) walk(d, [...trail, n]); state[n] = 2; };
+  for (const n of Object.keys(deps)) walk(n, []);
+  if (loopAt.length) err(`depends_on goes in a circle: ${loopAt[0].join(' → ')}. Compose can't start any of them.`, lineOf('depends_on'));
+  // YAML reads 22:22 as a base-60 number in older parsers; Docker warns about unquoted ports under 60.
+  L.forEach((l, k) => { const m = /^\s*-\s+(\d+):(\d+)\s*(#.*)?$/.exec(l); if (m && +m[2] < 60) warn(`Port ${m[1]}:${m[2]} is not in quotes. Some YAML readers turn it into the number ${+m[1] * 60 + +m[2]}; write "${m[1]}:${m[2]}".`, k + 1); });
+  problems.sort((a, b) => (a.level === b.level ? (a.line || 1e9) - (b.line || 1e9) : a.level === 'error' ? -1 : 1));
+  return { problems, services };
+}
+
+// envParse: read a .env file the way Docker Compose and dotenv do.
+// Returns {vars: [{key, value, line}], problems: [{level, msg, line}]}.
+export function envParse(text) {
+  const L = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  const vars = [], problems = [], seen = new Map();
+  const err = (msg, line) => problems.push({ level: 'error', msg, line });
+  const warn = (msg, line) => problems.push({ level: 'warn', msg, line });
+  for (let k = 0; k < L.length; k++) {
+    const raw = L[k], line = k + 1;
+    if (/^\s*(#.*)?$/.test(raw)) continue;
+    const m = /^(\s*)(export\s+)?([^=]*?)(\s*)=(\s*)(.*)$/.exec(raw);
+    if (!m) { err(`No = sign. Each line should be KEY=value.`, line); continue; }
+    const [, , , key, sp1, sp2] = m;
+    let rest = m[6], value;
+    if (!key) { err('The name before = is empty.', line); continue; }
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+      if (/^[A-Za-z_][\w.-]*$/.test(key)) warn(`"${key}" has a . or -, which shells don't allow in names. Docker accepts it; "source .env" in bash doesn't.`, line);
+      else { err(`"${key}" is not a valid name. Use letters, digits and _, not starting with a digit.`, line); continue; }
+    }
+    if (sp1 || sp2) warn(`Spaces around = . Docker and dotenv ignore them, but a shell does not: "source .env" fails on this line.`, line);
+    const q = rest[0];
+    if (q === '"' || q === "'" || q === '`') {
+      let body = rest.slice(1), end = -1, startLine = line;
+      for (;;) {
+        for (let j = 0; j < body.length; j++) { if (q === '"' && body[j] === '\\') { j++; continue; } if (body[j] === q) { end = j; break; } }
+        if (end >= 0 || k + 1 >= L.length) break;
+        body += '\n' + L[++k];
+      }
+      if (end < 0) { err(`The ${q === '"' ? 'double' : q === "'" ? 'single' : 'back'} quote opened here is never closed.`, startLine); break; }
+      const after = body.slice(end + 1);
+      if (!/^\s*(#.*)?$/.test(after)) warn(`Text after the closing quote is ignored: "${after.trim()}".`, k + 1);
+      value = body.slice(0, end);
+      if (q === '"') value = value.replace(/\\([nrt"\\$])/g, (_, c) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c);
+    } else {
+      value = rest.replace(/\s+#.*$/, '').trim();
+      if (/\s/.test(value)) warn(`The value has spaces but no quotes. Docker and dotenv read it fine; a shell does not. Wrap it in "double quotes".`, line);
+    }
+    if (seen.has(key)) warn(`${key} is already set on line ${seen.get(key)}. Most tools keep the last one, so line ${seen.get(key)} is ignored.`, line);
+    seen.set(key, line);
+    vars.push({ key, value, line, lit: q === "'" });
+  }
+  const set = new Set(vars.map((v) => v.key));
+  for (const v of vars) if (!v.lit) for (const [, ref] of v.value.matchAll(/\$\{?([A-Za-z_]\w*)\}?/g)) if (!set.has(ref)) warn(`${v.key} uses \${${ref}}, which is not set in this file; it comes from the shell or is empty.`, v.line);
+  for (const v of vars) if (v.value === '') problems.push({ level: 'note', msg: `${v.key} is empty.`, line: v.line });
+  problems.sort((a, b) => a.line - b.line);
+  return { vars, problems };
+}
+const shq = (s) => (/^[\w@%+=:,./-]*$/.test(s) && s ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+// envAs: the variables in another format. Last value wins, as in Docker.
+export function envAs(vars, fmt) {
+  const last = new Map(vars.map((v) => [v.key, v.value]));
+  const obj = Object.fromEntries(last);
+  if (fmt === 'json') return JSON.stringify(obj, null, 2);
+  if (fmt === 'yaml') return yamlDump(obj, 2);
+  if (fmt === 'compose') return 'environment:\n' + [...last].map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`).join('\n');
+  if (fmt === 'docker') return [...last].map(([k, v]) => `-e ${shq(`${k}=${v}`)}`).join(' \\\n');
+  if (fmt === 'shell') return [...last].map(([k, v]) => `export ${k}=${shq(v)}`).join('\n');
+  return '';
+}
+
+// tomlParse: TOML 1.0 into a value. Dates stay text; big integers become BigInt.
+export function tomlParse(src) {
+  const s = String(src).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  let i = 0;
+  const root = {}, fixed = new WeakSet(), headed = new WeakSet(), warnings = [];
+  let cur = root;
+  const lineAt = (at = i) => s.slice(0, at).split('\n').length;
+  const fail = (m) => { throw Object.assign(new Error(m), { tomlLine: lineAt() }); };
+  const ws = () => { while (s[i] === ' ' || s[i] === '\t') i++; };
+  const comment = () => { ws(); if (s[i] === '#') while (i < s.length && s[i] !== '\n') i++; };
+  const skipAll = () => { for (;;) { comment(); if (s[i] === '\n') i++; else return; } };
+  const eol = () => { comment(); if (i < s.length && s[i] !== '\n') fail(`Unexpected "${s[i]}" after the value. Each key = value goes on its own line.`); i++; };
+  const esc = () => {
+    const c = s[i + 1], map = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', e: '\x1b', '"': '"', '\\': '\\' };
+    if (c in map) { i += 2; return map[c]; }
+    const n = { u: 4, U: 8, x: 2 }[c];
+    if (n) { const hx = s.slice(i + 2, i + 2 + n); if (!/^[0-9a-fA-F]+$/.test(hx) || hx.length !== n) fail(`Bad \\${c} escape.`); i += 2 + n; return String.fromCodePoint(parseInt(hx, 16)); }
+    return fail(`"\\${c ?? ''}" is not an escape TOML knows.`);
+  };
+  const basic = () => {
+    let out = '';
+    if (s.startsWith('"""', i)) {
+      i += 3; if (s[i] === '\n') i++;
+      for (;;) {
+        if (i >= s.length) fail('A """ string is not closed.');
+        if (s.startsWith('"""', i)) { let n = 3; while (s[i + n] === '"' && n < 5) n++; out += '"'.repeat(n - 3); i += n; return out; }
+        if (s[i] === '\\') { const m = /\\[ \t]*\n[\s]*/y; m.lastIndex = i; if (m.exec(s)) i = m.lastIndex; else out += esc(); } else out += s[i++];
+      }
+    }
+    i++;
+    for (;;) { const c = s[i]; if (c === undefined || c === '\n') fail('A "string" is not closed on its line.'); if (c === '"') { i++; return out; } if (c === '\\') out += esc(); else { out += c; i++; } }
+  };
+  const literal = () => {
+    if (s.startsWith("'''", i)) {
+      i += 3; if (s[i] === '\n') i++;
+      const j = s.indexOf("'''", i); if (j < 0) fail("A ''' string is not closed.");
+      let e = j + 3; while (s[e] === "'" && e - j < 5) e++;
+      const out = s.slice(i, e - 3); i = e; return out;
+    }
+    i++;
+    const j = s.indexOf("'", i), nl = s.indexOf('\n', i);
+    if (j < 0 || (nl >= 0 && nl < j)) fail("A 'string' is not closed on its line.");
+    const out = s.slice(i, j); i = j + 1; return out;
+  };
+  const BARE = /[A-Za-z0-9_-]+/y;
+  const keyPart = () => { ws(); if (s[i] === '"') return basic(); if (s[i] === "'") return literal(); BARE.lastIndex = i; const m = BARE.exec(s); if (!m) fail('Expected a key name.'); i = BARE.lastIndex; return m[0]; };
+  const key = () => { const k = [keyPart()]; ws(); while (s[i] === '.') { i++; k.push(keyPart()); ws(); } return k; };
+  const set = (t, k, v) => {
+    for (const part of k.slice(0, -1)) {
+      if (!Object.hasOwn(t, part)) own(t, part, {});
+      t = t[part];
+      if (!isObj(t) || fixed.has(t)) fail(`"${k.join('.')}" can't be set: "${part}" is already a value.`);
+    }
+    const last = k.at(-1);
+    if (Object.hasOwn(t, last)) fail(`"${k.join('.')}" is set twice.`);
+    own(t, last, v);
+  };
+  const NUM = /(\d{4}-\d\d-\d\d([Tt ]\d\d:\d\d(:\d\d(\.\d+)?)?([Zz]|[+-]\d\d:\d\d)?)?|\d\d:\d\d(:\d\d(\.\d+)?)?)|true|false|[+-]?(inf|nan)|[+-]?(0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d[\d_]*)?)/y;
+  const value = () => {
+    ws();
+    const c = s[i];
+    if (c === '"') return basic();
+    if (c === "'") return literal();
+    if (c === '[') {
+      i++; const arr = [];
+      for (;;) {
+        skipAll(); if (s[i] === ']') { i++; break; }
+        arr.push(value()); skipAll();
+        if (s[i] === ',') { i++; continue; }
+        if (s[i] === ']') { i++; break; }
+        fail('Expected , or ] in the list.');
+      }
+      fixed.add(arr); return arr;
+    }
+    if (c === '{') {
+      i++; const t = {}; ws();
+      if (s[i] === '}') { i++; fixed.add(t); return t; }
+      for (;;) {
+        const k = key(); ws();
+        if (s[i] !== '=') fail('Expected = after the key.');
+        i++; set(t, k, value()); ws();
+        if (s[i] === ',') { i++; continue; }
+        if (s[i] === '}') { i++; break; }
+        fail('Expected , or } in the inline table. An inline table must stay on one line.');
+      }
+      fixed.add(t); return t;
+    }
+    NUM.lastIndex = i;
+    const m = NUM.exec(s);
+    if (!m) fail(`Can't read a value here. Text needs quotes, "like this".`);
+    i = NUM.lastIndex;
+    const t = m[0];
+    if (m[1]) return t;
+    if (t === 'true' || t === 'false') return t === 'true';
+    if (m[8]) { warnings.push({ line: lineAt(), msg: `${t} has no JSON form, so it is shown as text.` }); return t; }
+    const n = t.replace(/_/g, '');
+    if (/^[+-]?0\d/.test(n)) fail('A number can\'t start with 0.');
+    if (/^[+-]0[xob]/.test(n)) fail('Hex, octal and binary numbers can\'t have a sign.');
+    if (/^[+-]?(0[xob]|\d+$)/.test(n)) { const b = BigInt(n.replace(/^\+/, '')); return Number.isSafeInteger(Number(b)) ? Number(b) : b; }
+    return Number(n);
+  };
+  try {
+    for (;;) {
+      skipAll();
+      if (i >= s.length) break;
+      if (s[i] === '[') {
+        const arr = s[i + 1] === '[';
+        i += arr ? 2 : 1;
+        const k = key(); ws();
+        if (arr ? !s.startsWith(']]', i) : s[i] !== ']') fail(arr ? 'Expected ]] after the table name.' : 'Expected ] after the table name.');
+        i += arr ? 2 : 1;
+        let t = root;
+        k.forEach((part, n) => {
+          if (arr && n === k.length - 1) {
+            if (!Object.hasOwn(t, part)) own(t, part, []);
+            if (!Array.isArray(t[part]) || fixed.has(t[part])) fail(`"${k.join('.')}" is already a value, not a list of tables.`);
+            const nt = {}; t[part].push(nt); t = nt; return;
+          }
+          if (!Object.hasOwn(t, part)) own(t, part, {});
+          let nx = t[part];
+          if (Array.isArray(nx) && !fixed.has(nx)) nx = nx.at(-1);
+          if (!isObj(nx) || fixed.has(nx)) fail(`"${k.slice(0, n + 1).join('.')}" is already a value.`);
+          t = nx;
+        });
+        if (!arr) { if (headed.has(t)) fail(`[${k.join('.')}] appears twice.`); headed.add(t); }
+        cur = t; eol(); continue;
+      }
+      const k = key(); ws();
+      if (s[i] !== '=') fail('Expected = after the key. Each line is key = value.');
+      i++;
+      set(cur, k, value()); eol();
+    }
+    return { value: root, warnings };
+  } catch (e) {
+    if (!e.tomlLine) throw e;
+    return { error: e.message, line: e.tomlLine };
+  }
+}
+// tomlDump: a value as TOML. Plain keys first, then [tables] and [[lists of tables]].
+export function tomlDump(v) {
+  if (!isObj(v)) throw new Error('TOML needs an object at the top, like {"name": "app"}.');
+  const out = [];
+  const keyText = (k) => (/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k));
+  const val = (x, k) => {
+    if (x === null || x === undefined) throw new Error(`"${k}" is null, and TOML has no null. Remove it or use "".`);
+    if (typeof x === 'string') return JSON.stringify(x);
+    if (typeof x === 'number') return Number.isFinite(x) ? String(x) : x > 0 ? 'inf' : x < 0 ? '-inf' : 'nan';
+    if (typeof x === 'bigint' || typeof x === 'boolean') return String(x);
+    if (Array.isArray(x)) return '[' + x.map((y) => val(y, k)).join(', ') + ']';
+    return '{ ' + Object.entries(x).map(([kk, y]) => `${keyText(kk)} = ${val(y, kk)}`).join(', ') + ' }';
+  };
+  const tblList = (x) => Array.isArray(x) && x.length > 0 && x.every(isObj);
+  const plain = (x) => !isObj(x) && !tblList(x);
+  const table = (obj, path) => {
+    for (const [k, x] of Object.entries(obj)) if (plain(x)) out.push(`${keyText(k)} = ${val(x, k)}`);
+    for (const [k, x] of Object.entries(obj)) {
+      if (plain(x)) continue;
+      const p = [...path, keyText(k)];
+      if (tblList(x)) for (const item of x) { out.push('', `[[${p.join('.')}]]`); table(item, p); }
+      else { if (!Object.keys(x).length || Object.values(x).some(plain)) out.push('', `[${p.join('.')}]`); table(x, p); }
+    }
+  };
+  table(v, []);
+  return out.join('\n').replace(/^\n+/, '') + '\n';
+}
+
+// xmlParse: a small checking XML reader: matched tags, quoted attributes, one root.
+// Returns {nodes} or {error, line}. DTDs are kept as text, never expanded.
+const XML_ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+const xmlDecode = (v) => v.replace(/&(#x[\da-fA-F]+|#\d+|\w+);/g, (m, e) => (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : XML_ENT[e] ?? m));
+export function xmlParse(src) {
+  const s = String(src).replace(/^\uFEFF/, '');
+  let i = 0, ln = 1, lnAt = 0;
+  const lineOf = (at) => { if (at < lnAt) return s.slice(0, at).split('\n').length; for (; lnAt < at; lnAt++) if (s[lnAt] === '\n') ln++; return ln; };
+  const top = { kids: [] }, stack = [top];
+  const fail = (m, at = i) => { throw Object.assign(new Error(m), { xmlLine: s.slice(0, at).split('\n').length }); };
+  const NAME = /[A-Za-z_:\u00C0-\uFFFF][\w.:\u00B7\u00C0-\uFFFF-]*/y;
+  const name = () => { NAME.lastIndex = i; const m = NAME.exec(s); if (!m) fail('Expected a tag name after <.'); i = NAME.lastIndex; return m[0]; };
+  const ws = () => { while (/\s/.test(s[i] || '')) i++; };
+  const until = (end, what) => { const j = s.indexOf(end, i); if (j < 0) fail(`${what} is never closed.`); const v = s.slice(i, j); i = j + end.length; return v; };
+  const amp = (v, at) => { const m = /&(?!(#\d+|#x[\da-fA-F]+|[A-Za-z_][\w.-]*);)/.exec(v); if (m) fail('A bare & must be written as &amp;.', at + m.index); };
+  try {
+    while (i < s.length) {
+      const here = stack.at(-1);
+      if (s[i] !== '<') {
+        const j = s.indexOf('<', i), end = j < 0 ? s.length : j, raw = s.slice(i, end);
+        if (raw.includes('>') && /]]>/.test(raw)) fail(']]> is only allowed to end a CDATA section.', i + raw.indexOf(']]>'));
+        amp(raw, i);
+        here.kids.push({ t: 'text', raw, v: xmlDecode(raw) }); i = end; continue;
+      }
+      if (s.startsWith('<!--', i)) { i += 4; here.kids.push({ t: 'comment', v: until('-->', 'A <!-- comment') }); continue; }
+      if (s.startsWith('<![CDATA[', i)) { i += 9; here.kids.push({ t: 'cdata', v: until(']]>', 'A CDATA section') }); continue; }
+      if (s.startsWith('<?', i)) { i += 2; here.kids.push({ t: 'pi', v: until('?>', 'A <? ?> instruction') }); continue; }
+      if (s.startsWith('<!', i)) {
+        let depth = 0, j = i + 2;
+        for (; j < s.length; j++) { if (s[j] === '[') depth++; else if (s[j] === ']') depth--; else if (s[j] === '>' && depth <= 0) break; }
+        if (j >= s.length) fail('A <!DOCTYPE is never closed.');
+        here.kids.push({ t: 'doctype', v: s.slice(i + 2, j) }); i = j + 1; continue;
+      }
+      const at = i;
+      if (s[i + 1] === '/') {
+        i += 2; const n = name(); ws();
+        if (s[i] !== '>') fail(`Expected > to end </${n}.`);
+        i++;
+        if (stack.length === 1) fail(`</${n}> closes a tag that was never opened.`, at);
+        if (here.name !== n) fail(`</${n}> doesn't match <${here.name}> from line ${here.line}.`, at);
+        stack.pop(); continue;
+      }
+      i++;
+      const el = { t: 'el', name: name(), attrs: [], kids: [], line: lineOf(at) };
+      for (;;) {
+        const before = i; ws();
+        if (s.startsWith('/>', i)) { i += 2; here.kids.push(el); break; }
+        if (s[i] === '>') { i++; here.kids.push(el); stack.push(el); break; }
+        if (i >= s.length) fail(`<${el.name}> is never closed with >.`, at);
+        if (i === before) fail(`Put a space before each attribute in <${el.name}>.`);
+        const an = name(); ws();
+        if (s[i] !== '=') fail(`Attribute ${an} needs ="value".`);
+        i++; ws();
+        const q = s[i];
+        if (q !== '"' && q !== "'") fail(`The value of ${an} needs quotes.`);
+        i++;
+        const vAt = i, raw = until(q, `The value of ${an}`);
+        if (raw.includes('<')) fail(`The value of ${an} can't contain <; write &lt;.`, vAt + raw.indexOf('<'));
+        amp(raw, vAt);
+        if (el.attrs.some(([k]) => k === an)) fail(`Attribute ${an} appears twice in <${el.name}>.`, vAt);
+        el.attrs.push([an, xmlDecode(raw), raw]);
+      }
+    }
+    if (stack.length > 1) { const el = stack.at(-1); throw Object.assign(new Error(`<${el.name}> on line ${el.line} is never closed.`), { xmlLine: el.line }); }
+    const roots = top.kids.filter((k) => k.t === 'el');
+    if (!roots.length) fail('No element found. XML needs a root tag, like <root>…</root>.', s.length);
+    if (roots.length > 1) throw Object.assign(new Error(`XML allows one root element, and <${roots[1].name}> is a second one.`), { xmlLine: roots[1].line });
+    const stray = top.kids.find((k) => k.t === 'text' && k.raw.trim());
+    if (stray) fail('Text outside the root element is not allowed.', s.indexOf(stray.raw.trim()));
+    return { nodes: top.kids };
+  } catch (e) {
+    if (!e.xmlLine) throw e;
+    return { error: e.message, line: e.xmlLine };
+  }
+}
+// xmlFormat: nodes as tidy XML (indent = spaces or a tab), or on one line when min is true.
+export function xmlFormat(nodes, indent = '  ', min = false) {
+  const out = [];
+  const open = (n) => `<${n.name}${n.attrs.map(([k, , raw]) => ` ${k}="${raw.replace(/"/g, '&quot;')}"`).join('')}`;
+  const walk = (n, d) => {
+    const pad = min ? '' : indent.repeat(d);
+    if (n.t === 'text') { const t = min ? n.raw.replace(/\s+/g, ' ') : n.raw.trim(); if (t.trim()) out.push(pad + t); return; }
+    if (n.t === 'comment') { if (!min) out.push(`${pad}<!--${n.v}-->`); return; }
+    if (n.t === 'cdata') return void out.push(`${pad}<![CDATA[${n.v}]]>`);
+    if (n.t === 'pi') return void out.push(`${pad}<?${n.v}?>`);
+    if (n.t === 'doctype') return void out.push(`${pad}<!${n.v}>`);
+    const kids = n.kids.filter((k) => k.t !== 'text' || k.raw.trim());
+    if (!kids.length) return void out.push(`${pad}${open(n)}/>`);
+    if (kids.length === 1 && kids[0].t === 'text') return void out.push(`${pad}${open(n)}>${min ? kids[0].raw.replace(/\s+/g, ' ').trim() : kids[0].raw.trim()}</${n.name}>`);
+    out.push(pad + open(n) + '>');
+    for (const k of kids) walk(k, d + 1);
+    out.push(`${pad}</${n.name}>`);
+  };
+  for (const n of nodes) walk(n, 0);
+  return out.join(min ? '' : '\n');
+}
+// xmlToJson: attributes become "@name", text next to attributes or tags "#text", repeated tags a list.
+export function xmlToJson(nodes) {
+  const conv = (n) => {
+    const o = {}, many = new Set();
+    let text = '';
+    for (const [k, v] of n.attrs) own(o, '@' + k, v);
+    for (const k of n.kids) {
+      if (k.t === 'text' || k.t === 'cdata') text += k.v;
+      else if (k.t === 'el') {
+        const v = conv(k);
+        if (!Object.hasOwn(o, k.name)) own(o, k.name, v);
+        else { if (!many.has(k.name)) { o[k.name] = [o[k.name]]; many.add(k.name); } o[k.name].push(v); }
+      }
+    }
+    text = text.trim();
+    if (!Object.keys(o).length) return text;
+    if (text) o['#text'] = text;
+    return o;
+  };
+  const root = nodes.find((n) => n.t === 'el');
+  return own({}, root.name, conv(root));
+}
+
+// logAnalyze: levels, time span and repeated messages of a pasted log. Plain text and JSON lines.
+// Lines that start with a space (stack traces) belong to the entry above them.
+const LOG_LEVEL = [[/^(fatal|crit|critical|emerg|emergency|alert|panic|severe|error|err|e)$/i, 'error'], [/^(warn|warning|w)$/i, 'warn'], [/^(info|notice|information|i)$/i, 'info'], [/^(debug|trace|verbose|fine|finer|finest|d|t|v)$/i, 'debug']];
+const logLevel = (w) => { if (typeof w === 'number') return w >= 50 ? 'error' : w >= 40 ? 'warn' : w >= 30 ? 'info' : 'debug'; for (const [re, l] of LOG_LEVEL) if (re.test(String(w))) return l; return ''; };
+const LOG_TIME = /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?/;
+export const logShape = (s) => s.replace(new RegExp(LOG_TIME.source, 'g'), '')
+  .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>')
+  .replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, '<ip>')
+  .replace(/\b0x[0-9a-f]+\b|\b(?=[0-9a-f]*\d)[0-9a-f]{12,}\b/gi, '<hex>')
+  .replace(/\d+(\.\d+)?/g, '<n>')
+  .replace(/\s+/g, ' ').trim();
+export function logAnalyze(text) {
+  const entries = [], counts = { error: 0, warn: 0, info: 0, debug: 0, other: 0 }, groups = new Map();
+  let first = '', last = '';
+  String(text).replace(/\r\n?/g, '\n').split('\n').forEach((line, k) => {
+    if (!line.trim()) return;
+    const prev = entries.at(-1);
+    if (prev && (/^\s/.test(line) || /^(Caused by:|\.\.\. \d+ more|Traceback \(most recent call last\):)/.test(line) || /^([\w$]+\.)*[\w$]*(Exception|Error)(:|$)/.test(line))) { prev.text += '\n' + line; return; }
+    let level = '', msg = line, time = '';
+    if (line[0] === '{') {
+      try {
+        const o = JSON.parse(line);
+        if (isObj(o)) {
+          level = logLevel(o.level ?? o.severity ?? o.lvl ?? o.levelname ?? o['log.level'] ?? '');
+          msg = String(o.msg ?? o.message ?? o.event ?? line);
+          const tv = o.time ?? o.timestamp ?? o['@timestamp'] ?? o.ts;
+          if (tv !== undefined) { const d = typeof tv === 'number' ? new Date(tv < 1e12 ? tv * 1000 : tv) : null; time = d && !Number.isNaN(+d) ? d.toISOString() : String(tv); }
+        }
+      } catch { /* not JSON: read it as text */ }
+    }
+    if (!level) {
+      const m = /\b(?:level|lvl|severity)[=:]\s*"?(\w+)/i.exec(line) || /\b(FATAL|CRITICAL|CRIT|EMERG|ALERT|PANIC|SEVERE|ERROR|ERR|WARNING|WARN|NOTICE|INFO|DEBUG|TRACE|VERBOSE)\b/.exec(line)
+        || /[[(<](fatal|critical|error|err|warning|warn|notice|info|debug|trace)[\])>:]/i.exec(line) || /^\s*(fatal|error|warning|warn|info|debug|trace)\b/i.exec(line);
+      if (m) level = logLevel(m[1]);
+    }
+    if (!level && /\b(exception|traceback|uncaught|panic:)/i.test(line)) level = 'error';
+    if (!time) time = LOG_TIME.exec(line)?.[0] || '';
+    if (time) { if (!first) first = time; last = time; }
+    const e = { line: k + 1, level: level || 'other', text: line };
+    entries.push(e); counts[e.level]++;
+    const key = logShape(msg);
+    const g = groups.get(key);
+    if (g) g.count++; else groups.set(key, { shape: key, count: 1, level: e.level, line: k + 1 });
+  });
+  const top = [...groups.values()].filter((g) => g.count > 1).sort((a, b) => b.count - a.count || a.line - b.line).slice(0, 10);
+  return { entries, counts, top, first, last, distinct: groups.size };
+}
+
+// ---- QR code (ISO/IEC 18004), byte mode, versions 1–40, error correction L/M/Q/H ----
+// ponytail: byte mode only (numeric/alphanumeric modes would fit ~40% more digits); add them if people need dense numbers.
+const QR_ECC = { L: [1, 0], M: [0, 1], Q: [3, 2], H: [2, 3] }; // [format bits, table row]
+const QR_EC = [
+  [-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+  [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28],
+  [-1, 13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30, 28, 30, 30, 30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+  [-1, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+];
+const QR_BLOCKS = [
+  [-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25],
+  [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49],
+  [-1, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12, 16, 12, 17, 16, 18, 21, 20, 23, 23, 25, 27, 29, 34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68],
+  [-1, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32, 35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81],
+];
+const qrRaw = (v) => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+const qrData = (v, e) => Math.floor(qrRaw(v) / 8) - QR_EC[e][v] * QR_BLOCKS[e][v];
+const gfMul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11d); z ^= ((y >>> i) & 1) * x; } return z; };
+function rsDivisor(deg) {
+  const r = new Array(deg).fill(0); r[deg - 1] = 1;
+  for (let i = 0, root = 1; i < deg; i++, root = gfMul(root, 2)) for (let j = 0; j < deg; j++) { r[j] = gfMul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; }
+  return r;
+}
+function rsRemainder(data, div) {
+  const r = div.map(() => 0);
+  for (const b of data) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= gfMul(c, f); }); }
+  return r;
+}
+const QR_MASKS = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+  (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => ((x * y) % 2) + ((x * y) % 3) === 0,
+  (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0];
+// qrEncode returns { size, version, ecc, rows } (rows[y][x] true = dark), or { error }.
+export function qrEncode(text, ecc = 'M') {
+  const data = [...new TextEncoder().encode(text)], e = QR_ECC[ecc][1];
+  let ver = 1;
+  while (ver <= 40 && 4 + (ver < 10 ? 8 : 16) + data.length * 8 > qrData(ver, e) * 8) ver++;
+  if (ver > 40) return { error: `Too long for one QR code at this error correction: ${data.length} bytes, the most is ${qrData(40, e) - 3}.` };
+  const bits = [], put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
+  put(4, 4); put(data.length, ver < 10 ? 8 : 16); for (const b of data) put(b, 8);
+  const cap = qrData(ver, e) * 8;
+  put(0, Math.min(4, cap - bits.length)); put(0, (8 - (bits.length % 8)) % 8);
+  for (let p = 0xec; bits.length < cap; p ^= 0xec ^ 0x11) put(p, 8);
+  const words = []; for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+  // split into blocks, add error correction, interleave
+  const nb = QR_BLOCKS[e][ver], ecLen = QR_EC[e][ver], raw = Math.floor(qrRaw(ver) / 8), nShort = nb - (raw % nb), shortLen = Math.floor(raw / nb);
+  const div = rsDivisor(ecLen), blocks = [];
+  for (let i = 0, k = 0; i < nb; i++) {
+    const dat = words.slice(k, k + shortLen - ecLen + (i < nShort ? 0 : 1)); k += dat.length;
+    const ec = rsRemainder(dat, div);
+    if (i < nShort) dat.push(0);
+    blocks.push(dat.concat(ec));
+  }
+  const all = [];
+  for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== shortLen - ecLen || j >= nShort) all.push(b[i]); });
+  // function patterns
+  const size = ver * 4 + 17, m = Array.from({ length: size }, () => new Array(size).fill(false)), fn = m.map((r) => r.slice());
+  const set = (x, y, d) => { m[y][x] = d; fn[y][x] = true; };
+  for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+    if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+  }
+  const al = [];
+  if (ver > 1) { const n = Math.floor(ver / 7) + 2, step = Math.floor((ver * 8 + n * 3 + 5) / (n * 4 - 4)) * 2; al.push(6); for (let p = size - 7; al.length < n; p -= step) al.splice(1, 0, p); }
+  al.forEach((ax, i) => al.forEach((ay, j) => {
+    if ((i === 0 && j === 0) || (i === 0 && j === al.length - 1) || (i === al.length - 1 && j === 0)) return;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }));
+  const format = (mask) => {
+    const d = (QR_ECC[ecc][0] << 3) | mask; let rem = d;
+    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    const b = ((d << 10) | rem) ^ 0x5412, g = (i) => ((b >>> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) set(8, i, g(i));
+    set(8, 7, g(6)); set(8, 8, g(7)); set(7, 8, g(8));
+    for (let i = 9; i < 15; i++) set(14 - i, 8, g(i));
+    for (let i = 0; i < 8; i++) set(size - 1 - i, 8, g(i));
+    for (let i = 8; i < 15; i++) set(8, size - 15 + i, g(i));
+    set(8, size - 8, true);
+  };
+  format(0);
+  if (ver >= 7) {
+    let rem = ver; for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    const b = (ver << 12) | rem;
+    for (let i = 0; i < 18; i++) { const d = ((b >>> i) & 1) === 1, a = size - 11 + (i % 3), c = Math.floor(i / 3); set(a, c, d); set(c, a, d); }
+  }
+  // data, in two-column zigzags from the bottom right
+  let bit = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
+      const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - v : v;
+      if (!fn[y][x] && bit < all.length * 8) { m[y][x] = ((all[bit >>> 3] >>> (7 - (bit & 7))) & 1) === 1; bit++; }
+    }
+  }
+  const flip = (k) => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && QR_MASKS[k](x, y)) m[y][x] = !m[y][x]; };
+  let best = 0, low = Infinity;
+  for (let k = 0; k < 8; k++) { flip(k); format(k); const p = qrPenalty(m); if (p < low) { low = p; best = k; } flip(k); }
+  flip(best); format(best);
+  return { size, version: ver, ecc, mask: best, rows: m };
+}
+// The standard's mask penalty: long runs, 2×2 blocks, finder look-alikes, and dark/light balance.
+function qrPenalty(m) {
+  const n = m.length; let p = 0, dark = 0;
+  const lines = [...m, ...m.map((_, x) => m.map((r) => r[x]))];
+  for (const l of lines) {
+    let run = 1;
+    for (let i = 1; i <= n; i++) { if (i < n && l[i] === l[i - 1]) run++; else { if (run >= 5) p += run - 2; run = 1; } }
+    const s = l.map((d) => (d ? 1 : 0)).join('');
+    for (const pat of ['00001011101', '10111010000']) for (let i = s.indexOf(pat); i >= 0; i = s.indexOf(pat, i + 1)) p += 40;
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (m[y][x]) dark++;
+    if (x < n - 1 && y < n - 1 && m[y][x] === m[y][x + 1] && m[y][x] === m[y + 1][x] && m[y][x] === m[y + 1][x + 1]) p += 3;
+  }
+  return p + Math.max(0, Math.ceil(Math.abs(dark * 20 - n * n * 10) / (n * n)) - 1) * 10;
+}
+// qrSvg: a QR code as an SVG file, one path, with a quiet zone of `margin` modules.
+export function qrSvg(q, margin = 4, dark = '#000000', light = '#ffffff') {
+  const w = q.size + margin * 2; let d = '';
+  q.rows.forEach((r, y) => r.forEach((on, x) => { if (on) d += `M${x + margin} ${y + margin}h1v1h-1z`; }));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${w}" shape-rendering="crispEdges"><rect width="${w}" height="${w}" fill="${light}"/><path d="${d}" fill="${dark}"/></svg>\n`;
+}
+// wifiQr: the text phones read as "join this Wi-Fi network".
+export function wifiQr({ ssid = '', pass = '', auth = 'WPA', hidden = false }) {
+  const esc = (s) => s.replace(/([\\;,:"])/g, '\\$1');
+  return `WIFI:T:${auth === 'none' ? 'nopass' : auth};S:${esc(ssid)};${auth === 'none' ? '' : `P:${esc(pass)};`}${hidden ? 'H:true;' : ''};`;
+}
+
+// ---- bcrypt ($2b$), from the original paper and OpenBSD's code. Blowfish's start tables are the hex digits of pi,
+// worked out here once with Machin's formula instead of pasting 1,042 constants.
+let PI_WORDS = null;
+function piWords() {
+  if (PI_WORDS) return PI_WORDS;
+  const n = 1042, bits = BigInt(n * 32 + 64), one = 1n << bits;
+  const atan = (x) => { const X = BigInt(x), x2 = X * X; let t = one / X, s = t; for (let k = 1n, sign = -1n; ; k++, sign = -sign) { t /= x2; const term = t / (2n * k + 1n); if (!term) break; s += sign * term; } return s; };
+  const frac = ((16n * atan(5) - 4n * atan(239)) - 3n * one) >> 64n;
+  PI_WORDS = new Uint32Array(n);
+  for (let i = 0; i < n; i++) PI_WORDS[i] = Number((frac >> BigInt((n - 1 - i) * 32)) & 0xffffffffn);
+  return PI_WORDS;
+}
+const BC64 = './ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+function bc64(d, len) {
+  let o = '';
+  for (let i = 0; i < len;) {
+    let c1 = d[i++]; o += BC64[(c1 >> 2) & 63]; c1 = (c1 & 3) << 4;
+    if (i >= len) { o += BC64[c1]; break; }
+    let c2 = d[i++]; c1 |= (c2 >> 4) & 15; o += BC64[c1]; c1 = (c2 & 15) << 2;
+    if (i >= len) { o += BC64[c1]; break; }
+    c2 = d[i++]; c1 |= (c2 >> 6) & 3; o += BC64[c1] + BC64[c2 & 63];
+  }
+  return o;
+}
+function bc64dec(s, len) {
+  const v = [...s].map((c) => BC64.indexOf(c)); if (v.includes(-1)) return null;
+  const o = [];
+  for (let i = 0; o.length < len; i += 4) {
+    o.push(((v[i] << 2) | (v[i + 1] >> 4)) & 255); if (o.length >= len) break;
+    o.push(((v[i + 1] << 4) | (v[i + 2] >> 2)) & 255); if (o.length >= len) break;
+    o.push(((v[i + 2] << 6) | v[i + 3]) & 255);
+  }
+  return Uint8Array.from(o);
+}
+function bcryptRaw(key, salt, cost) {
+  const pi = piWords(), P = pi.slice(0, 18), S = pi.slice(18);
+  const F = (x) => ((((S[x >>> 24] + S[256 + ((x >>> 16) & 255)]) >>> 0) ^ S[512 + ((x >>> 8) & 255)]) + S[768 + (x & 255)]) >>> 0;
+  const lr = new Uint32Array(2);
+  const enc = () => {
+    let l = lr[0], r = lr[1];
+    for (let i = 0; i < 16; i += 2) { l = (l ^ P[i]) >>> 0; r = (r ^ F(l)) >>> 0; r = (r ^ P[i + 1]) >>> 0; l = (l ^ F(r)) >>> 0; }
+    lr[0] = (r ^ P[17]) >>> 0; lr[1] = (l ^ P[16]) >>> 0;
+  };
+  const word = (d, st) => { let w = 0; for (let i = 0; i < 4; i++) { w = ((w << 8) | d[st.j]) >>> 0; st.j = (st.j + 1) % d.length; } return w; };
+  const expand = (sl, k) => {
+    const kj = { j: 0 }, sj = { j: 0 };
+    for (let i = 0; i < 18; i++) P[i] = (P[i] ^ word(k, kj)) >>> 0;
+    lr[0] = lr[1] = 0;
+    for (let i = 0; i < 18 + 1024; i += 2) {
+      if (sl) { lr[0] ^= word(sl, sj); lr[1] ^= word(sl, sj); }
+      enc();
+      if (i < 18) { P[i] = lr[0]; P[i + 1] = lr[1]; } else { S[i - 18] = lr[0]; S[i - 17] = lr[1]; }
+    }
+  };
+  expand(salt, key);
+  for (let i = 0, n = 2 ** cost; i < n; i++) { expand(null, key); expand(null, salt); }
+  const c = Uint32Array.from([0x4f727068, 0x65616e42, 0x65686f6c, 0x64657253, 0x63727944, 0x6f756274]); // "OrpheanBeholderScryDoubt"
+  for (let i = 0; i < 64; i++) for (let j = 0; j < 6; j += 2) { lr[0] = c[j]; lr[1] = c[j + 1]; enc(); c[j] = lr[0]; c[j + 1] = lr[1]; }
+  const out = new Uint8Array(24);
+  c.forEach((w, i) => { out[i * 4] = w >>> 24; out[i * 4 + 1] = (w >>> 16) & 255; out[i * 4 + 2] = (w >>> 8) & 255; out[i * 4 + 3] = w & 255; });
+  return out;
+}
+// bcryptHash: $2b$ hash of a password. Only the first 72 bytes count (the algorithm's limit); `long` says if more was cut.
+export function bcryptHash(password, cost = 10, salt = crypto.getRandomValues(new Uint8Array(16))) {
+  const pw = new TextEncoder().encode(password), key = new Uint8Array(Math.min(pw.length + 1, 72));
+  key.set(pw.subarray(0, 72));
+  const sum = bcryptRaw(key, salt, cost);
+  return { hash: `$2b$${String(cost).padStart(2, '0')}$${bc64(salt, 16)}${bc64(sum, 23)}`, long: pw.length > 72 };
+}
+// bcryptInfo reads a hash's parts, or says what is wrong with it.
+export function bcryptInfo(hash) {
+  const m = /^\$(2[abxy]?)\$(\d\d)\$([./A-Za-z0-9]{22})([./A-Za-z0-9]{31})$/.exec(hash.trim());
+  if (!m) return { error: 'Not a bcrypt hash. It should look like $2b$10$ followed by 53 letters, digits, dots and slashes.' };
+  const cost = Number(m[2]);
+  if (cost < 4 || cost > 31) return { error: `Cost ${cost} is outside bcrypt's range, 4 to 31.` };
+  return { version: m[1], cost, salt: m[3], sum: m[4] };
+}
+export function bcryptVerify(password, hash) {
+  const i = bcryptInfo(hash);
+  if (i.error) return i;
+  const salt = bc64dec(i.salt, 16), again = bcryptHash(password, i.cost, salt).hash;
+  return { ...i, match: again.slice(-31) === i.sum };
+}
+
+// ---- JSON to code: one type per object shape, merged across array items, for Go, Python, Rust, Java and C#. ----
+function jShape(v) {
+  if (v === null) return { k: 'null' };
+  if (Array.isArray(v)) return { k: 'arr', of: v.reduce((a, x) => jMerge(a, jShape(x)), null) };
+  if (typeof v === 'object') return { k: 'obj', n: 1, f: new Map(Object.entries(v).map(([k, x]) => [k, { t: jShape(x), n: 1 }])) };
+  if (typeof v === 'number') return { k: Number.isInteger(v) ? 'int' : 'float' };
+  return { k: typeof v === 'boolean' ? 'bool' : 'str' };
+}
+function jMerge(a, b) {
+  if (!a || !b) return a || b;
+  if (a.k === 'null' || b.k === 'null') { const o = a.k === 'null' ? b : a; return { ...o, nul: true }; }
+  const nul = a.nul || b.nul;
+  if (a.k === b.k) {
+    if (a.k === 'arr') return { k: 'arr', of: jMerge(a.of, b.of), nul };
+    if (a.k === 'obj') {
+      const f = new Map(a.f);
+      for (const [k, y] of b.f) { const x = f.get(k); f.set(k, x ? { t: jMerge(x.t, y.t), n: x.n + y.n } : y); }
+      return { k: 'obj', n: a.n + b.n, f, nul };
+    }
+    return { ...a, nul };
+  }
+  if ([a.k, b.k].every((k) => k === 'int' || k === 'float')) return { k: 'float', nul };
+  return { k: 'any', nul };
+}
+const cWords = (s) => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w.toLowerCase());
+const cPascal = (s) => { const p = cWords(s).map((w) => w[0].toUpperCase() + w.slice(1)).join(''); return !p ? 'Field' : /^\d/.test(p) ? 'N' + p : p; };
+const cCamel = (s) => { const p = cPascal(s); return p[0].toLowerCase() + p.slice(1); };
+const cSnake = (s) => { const p = cWords(s).join('_'); return !p ? 'field' : /^\d/.test(p) ? 'n' + p : p; };
+const cSingular = (s) => (/ies$/.test(s) ? s.slice(0, -3) + 'y' : /(ss|us)$/.test(s) ? s : /s$/.test(s) ? s.slice(0, -1) : s + 'Item');
+const GO_CAPS = new Set(['id', 'url', 'uri', 'api', 'http', 'https', 'json', 'html', 'ip', 'uuid', 'sql', 'xml', 'css', 'ui', 'ttl', 'tls', 'cpu', 'db']);
+const KEYWORDS = {
+  python: 'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield',
+  rust: 'as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while',
+  java: 'abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while record var',
+};
+const kw = (lang, n) => (KEYWORDS[lang]?.split(' ').includes(n) ? n + '_' : n);
+export const CODE_LANGS = [['go', 'Go'], ['python', 'Python'], ['rust', 'Rust'], ['java', 'Java'], ['csharp', 'C#']];
+// jsonToCode: { code } or { error }. Optional fields are the ones missing from some items of an array.
+export function jsonToCode(text, lang = 'go', rootName = 'Root') {
+  let v; try { v = JSON.parse(text); } catch (e) { return { error: e.message }; }
+  let top = jShape(v), list = false;
+  while (top.k === 'arr') { top = top.of || { k: 'any' }; list = true; }
+  if (top.k !== 'obj') return { error: 'Paste a JSON object, or a list of objects. A single value has no fields to turn into a type.' };
+  const types = [], used = new Set();
+  const name = (n) => { let x = n, i = 2; while (used.has(x)) x = n + i++; used.add(x); return x; };
+  const T = {
+    go: { int: 'int64', float: 'float64', str: 'string', bool: 'bool', any: 'any', arr: (t) => `[]${t}`, nul: (t) => (t.startsWith('[]') || t === 'any' ? t : `*${t}`) },
+    python: { int: 'int', float: 'float', str: 'str', bool: 'bool', any: 'Any', arr: (t) => `list[${t}]`, nul: (t) => `${t} | None` },
+    rust: { int: 'i64', float: 'f64', str: 'String', bool: 'bool', any: 'serde_json::Value', arr: (t) => `Vec<${t}>`, nul: (t) => `Option<${t}>` },
+    java: { int: 'long', float: 'double', str: 'String', bool: 'boolean', any: 'Object', arr: (t) => `List<${{ long: 'Long', double: 'Double', boolean: 'Boolean' }[t] || t}>`, nul: (t) => ({ long: 'Long', double: 'Double', boolean: 'Boolean' }[t] || t) },
+    csharp: { int: 'long', float: 'double', str: 'string', bool: 'bool', any: 'object', arr: (t) => `List<${t}>`, nul: (t) => `${t}?` },
+  }[lang];
+  const typeOf = (s, hint, opt) => {
+    let t;
+    if (!s || s.k === 'null' || s.k === 'any') t = T.any;
+    else if (s.k === 'arr') t = T.arr(typeOf(s.of, cSingular(hint), false));
+    else if (s.k === 'obj') t = walk(s, hint);
+    else t = T[s.k];
+    return (s?.nul || opt) && t !== T.any ? T.nul(t) : t;
+  };
+  const walk = (s, hint) => {
+    const id = name(cPascal(hint)), fields = [];
+    types.push({ id, fields });
+    for (const [k, x] of s.f) fields.push({ key: k, opt: x.n < s.n, type: typeOf(x.t, k, x.n < s.n) });
+    return id;
+  };
+  walk(top, rootName);
+  types.reverse(); // nested types first, the root last
+  const out = [];
+  if (lang === 'go') {
+    out.push(...types.map(({ id, fields }) => {
+      const nm = (k) => { const p = cWords(k).map((w) => (GO_CAPS.has(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(''); return !p ? 'Field' : /^\d/.test(p) ? 'N' + p : p; };
+      const w = Math.max(...fields.map((f) => nm(f.key).length), 0), tw = Math.max(...fields.map((f) => f.type.length), 0);
+      return `type ${id} struct {\n${fields.map((f) => `\t${nm(f.key).padEnd(w)} ${f.type.padEnd(tw)} \`json:"${f.key}${f.opt ? ',omitempty' : ''}"\``).join('\n')}\n}`;
+    }));
+    if (list) out.push(`// The JSON is a list: decode it into []${types.at(-1).id}.`);
+  } else if (lang === 'python') {
+    out.push('from __future__ import annotations\n\nfrom dataclasses import dataclass\nfrom typing import Any');
+    out.push(...types.map(({ id, fields }) => `@dataclass\nclass ${id}:\n${fields.length ? [...fields.filter((f) => !f.opt), ...fields.filter((f) => f.opt)].map((f) => {
+      const n = kw('python', cSnake(f.key));
+      return `    ${n}: ${f.type}${f.opt ? ' = None' : ''}${n !== f.key ? `  # "${f.key}"` : ''}`;
+    }).join('\n') : '    pass'}`));
+    if (list) out.push(`# The JSON is a list of ${types.at(-1).id}.`);
+  } else if (lang === 'rust') {
+    out.push('use serde::{Deserialize, Serialize};');
+    out.push(...types.map(({ id, fields }) => `#[derive(Debug, Clone, Serialize, Deserialize)]\npub struct ${id} {\n${fields.map((f) => {
+      const n = kw('rust', cSnake(f.key));
+      return `${n !== f.key ? `    #[serde(rename = "${f.key}")]\n` : ''}${f.opt ? '    #[serde(skip_serializing_if = "Option::is_none", default)]\n' : ''}    pub ${n}: ${f.type},`;
+    }).join('\n')}\n}`));
+    if (list) out.push(`// The JSON is a list: Vec<${types.at(-1).id}>.`);
+  } else if (lang === 'java') {
+    out.push('import com.fasterxml.jackson.annotation.JsonProperty;\nimport java.util.List;');
+    out.push(...types.map(({ id, fields }) => `public record ${id}(\n${fields.map((f) => {
+      const n = kw('java', cCamel(f.key));
+      return `    ${n !== f.key ? `@JsonProperty("${f.key}") ` : ''}${f.type} ${n}`;
+    }).join(',\n')}\n) {}`));
+    if (list) out.push(`// The JSON is a list: List<${types.at(-1).id}>.`);
+  } else {
+    out.push('using System.Collections.Generic;\nusing System.Text.Json.Serialization;');
+    out.push(...types.map(({ id, fields }) => `public class ${id}\n{\n${fields.map((f) => {
+      let n = cPascal(f.key); if (n === id) n += 'Value';
+      return `    [JsonPropertyName("${f.key}")]\n    public ${f.type} ${n} { get; set; }${/^(string|List<)/.test(f.type) || types.some((t) => t.id === f.type) ? ' = default!;' : ''}`;
+    }).join('\n\n')}\n}`));
+    if (list) out.push(`// The JSON is a list: List<${types.at(-1).id}>.`);
+  }
+  return { code: out.join('\n\n') + '\n', types: types.length };
+}
+
+// ---- line tools ----
+export const LINE_SORTS = [['none', 'Keep order'], ['az', 'A → Z'], ['za', 'Z → A'], ['num', 'Numbers'], ['len', 'Length']];
+// linesRun: trim, drop empty lines, remove repeats, sort, reverse — in that order. Counts come back too.
+export function linesRun(text, { sort = 'none', unique = false, icase = false, trim = false, empty = false, reverse = false } = {}) {
+  let ls = text.replace(/\r\n?/g, '\n').split('\n');
+  if (ls.length > 1 && ls.at(-1) === '') ls.pop();
+  const before = ls.length;
+  if (trim) ls = ls.map((l) => l.trim());
+  if (empty) ls = ls.filter((l) => l.trim());
+  const seen = new Map();
+  for (const l of ls) { const k = icase ? l.toLowerCase() : l; seen.set(k, (seen.get(k) || 0) + 1); }
+  const repeats = [...seen].filter(([, n]) => n > 1).length;
+  if (unique) { const got = new Set(); ls = ls.filter((l) => { const k = icase ? l.toLowerCase() : l; if (got.has(k)) return false; got.add(k); return true; }); }
+  const col = new Intl.Collator(undefined, { numeric: true, sensitivity: icase ? 'base' : 'variant' });
+  const num = (l) => { const m = /-?\d+(\.\d+)?/.exec(l); return m ? Number(m[0]) : Infinity; };
+  if (sort === 'az' || sort === 'za') ls.sort(col.compare);
+  if (sort === 'za') ls.reverse();
+  if (sort === 'num') ls.sort((a, b) => num(a) - num(b) || col.compare(a, b));
+  if (sort === 'len') ls.sort((a, b) => a.length - b.length || col.compare(a, b));
+  if (reverse) ls.reverse();
+  return { text: ls.join('\n'), before, after: ls.length, repeats };
+}
+
+// ---- fake data. Stable for a seed, so the same seed gives the same rows. Emails, phones, IPs and links use the
+// ranges set aside for examples (example.com, 555-01xx, 192.0.2.x), so nothing points at a real person or server.
+const FIRST = 'Aarav Aisha Alex Amara Ana Ben Camila Chen Chloe Daniel Diego Elena Emma Ethan Fatima Grace Hana Hugo Ibrahim Isla Jamal Jin Julia Kai Lara Leo Lina Lucas Maya Mei Mia Noah Nora Omar Priya Rafael Rosa Sam Sara Sofia Tariq Theo Uma Wei Yara Yusuf Zoe'.split(' ');
+const LAST = 'Adams Ahmed Alvarez Brown Chen Costa Das Dubois Evans Fischer Garcia Gupta Haddad Ito Jensen Khan Kim Kowalski Lee Lopez Martin Mensah Moreau Murphy Nakamura Nguyen Novak Okafor Patel Rossi Santos Schmidt Silva Singh Smith Suzuki Tanaka Torres Wang Weber Yilmaz Zhang'.split(' ');
+const CITY = [['Lisbon', 'Portugal'], ['Toronto', 'Canada'], ['Pune', 'India'], ['Osaka', 'Japan'], ['Nairobi', 'Kenya'], ['Austin', 'United States'], ['Lyon', 'France'], ['Leeds', 'United Kingdom'], ['Bogotá', 'Colombia'], ['Seoul', 'South Korea'], ['Munich', 'Germany'], ['Melbourne', 'Australia'], ['Accra', 'Ghana'], ['Porto Alegre', 'Brazil'], ['Kraków', 'Poland'], ['Hanoi', 'Vietnam']];
+const CO1 = 'Blue Bright Cedar Copper Delta Echo Field Granite Harbor Iron Lumen Maple North Oak Pixel River Silver Stone Summit True'.split(' ');
+const CO2 = 'Labs Systems Works Data Cloud Logic Studio Analytics Networks Robotics'.split(' ');
+const LOREM = 'alpha amber anchor arrow basic beacon cable canvas cipher cobalt comet copper delta ember engine falcon fiber forest galaxy harbor island jasper kernel lantern matrix meadow nebula orbit pepper pixel quartz radar ripple saffron signal socket summit timber vector willow zenith'.split(' ');
+export const FAKE_TYPES = {
+  id: 'counting from 1', uuid: 'random UUID v4', firstName: 'first name', lastName: 'last name', name: 'full name', email: 'at example.com',
+  username: 'user name', phone: '555-01xx numbers', city: 'city', country: 'country', company: 'company name', int: 'whole number 1–1000',
+  price: 'money 1.00–999.99', bool: 'true or false', date: 'date in the last 2 years', datetime: 'ISO time in the last 2 years',
+  ip: 'documentation IPs', url: 'link at example.com', word: 'one word', sentence: 'short sentence', color: 'hex color',
+};
+export function fakeSpec(text) {
+  const fields = [], problems = [];
+  text.split('\n').forEach((raw, i) => {
+    const l = raw.trim(); if (!l || l.startsWith('#')) return;
+    const m = /^([^:]+?)\s*:\s*(.+)$/.exec(l), key = m ? m[1] : l, type = (m ? m[2] : l).trim();
+    if (type.includes('|')) fields.push({ key, pick: type.split('|').map((s) => s.trim()).filter(Boolean) });
+    else if (FAKE_TYPES[type]) fields.push({ key, type });
+    else problems.push({ line: i + 1, level: 'error', msg: `Unknown type "${type}". Use one of the types below, or list choices like a|b|c.` });
+  });
+  return { fields, problems };
+}
+export function fakeRows(fields, count = 10, seed = 1) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (l) => l[Math.floor(rnd() * l.length)], int = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
+  const base = Date.UTC(2026, 11, 1);
+  return Array.from({ length: count }, (_, i) => {
+    const f = pick(FIRST), l = pick(LAST), place = pick(CITY), row = {};
+    for (const fd of fields) {
+      const when = new Date(base - int(0, 730 * 86400) * 1000);
+      row[fd.key] = fd.pick ? pick(fd.pick) : {
+        id: () => i + 1, uuid: () => [8, 4, 4, 4, 12].map((n, j) => Array.from({ length: n }, (_, k) => (j === 2 && !k ? '4' : j === 3 && !k ? '89ab'[int(0, 3)] : int(0, 15).toString(16))).join('')).join('-'),
+        firstName: () => f, lastName: () => l, name: () => `${f} ${l}`, email: () => `${f}.${l}${int(1, 99)}@example.com`.toLowerCase(),
+        username: () => `${f.toLowerCase()}_${l.slice(0, 3).toLowerCase()}${int(1, 999)}`, phone: () => `+1 555 01${String(int(0, 99)).padStart(2, '0')}`,
+        city: () => place[0], country: () => place[1], company: () => `${pick(CO1)} ${pick(CO2)}`, int: () => int(1, 1000),
+        price: () => Math.round(int(100, 99999)) / 100, bool: () => rnd() < 0.5, date: () => when.toISOString().slice(0, 10), datetime: () => when.toISOString().replace('.000', ''),
+        ip: () => `${pick(['192.0.2', '198.51.100', '203.0.113'])}.${int(1, 254)}`, url: () => `https://example.com/${pick(LOREM)}/${int(1, 9999)}`,
+        word: () => pick(LOREM), sentence: () => { const s = Array.from({ length: int(4, 9) }, () => pick(LOREM)).join(' '); return s[0].toUpperCase() + s.slice(1) + '.'; },
+        color: () => '#' + int(0, 0xffffff).toString(16).padStart(6, '0'),
+      }[fd.type]();
+    }
+    return row;
+  });
+}
+const SQL_WORDS = new Set('all and as by case check default desc end from group index key limit order primary select table to user values when where'.split(' '));
+export function fakeAs(rows, fmt = 'json', table = 'items') {
+  if (fmt === 'json') return JSON.stringify(rows, null, 2) + '\n';
+  if (fmt === 'ndjson') return rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+  const keys = Object.keys(rows[0] || {});
+  if (fmt === 'csv') { const c = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v)); return [keys.map(c).join(','), ...rows.map((r) => keys.map((k) => c(r[k])).join(','))].join('\n') + '\n'; }
+  const q = (v) => (typeof v === 'number' ? String(v) : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : `'${String(v).replace(/'/g, "''")}'`);
+  const id = (k) => (/^[a-z_][a-z0-9_]*$/.test(k) && !SQL_WORDS.has(k) ? k : `"${k.replace(/"/g, '""')}"`);
+  return rows.length ? `INSERT INTO ${id(table)} (${keys.map(id).join(', ')}) VALUES\n${rows.map((r) => `  (${keys.map((k) => q(r[k])).join(', ')})`).join(',\n')};\n` : '';
+}
+
+// ---- hidden and look-alike characters ----
+const HC = new Map([
+  [' ', ['No-break space', 'space', ' ']], [' ', ['Narrow no-break space', 'space', ' ']], [' ', ['Figure space', 'space', ' ']],
+  [' ', ['Thin space', 'space', ' ']], [' ', ['Hair space', 'space', ' ']], ['　', ['Ideographic space', 'space', ' ']], [' ', ['Math space', 'space', ' ']],
+  [' ', ['En quad', 'space', ' ']], [' ', ['Em quad', 'space', ' ']], [' ', ['En space', 'space', ' ']], [' ', ['Em space', 'space', ' ']],
+  [' ', ['Three-per-em space', 'space', ' ']], [' ', ['Four-per-em space', 'space', ' ']], [' ', ['Six-per-em space', 'space', ' ']], [' ', ['Punctuation space', 'space', ' ']],
+  ['​', ['Zero-width space', 'invisible', '']], ['‌', ['Zero-width non-joiner', 'invisible', '']], ['‍', ['Zero-width joiner', 'invisible', '']],
+  ['⁠', ['Word joiner', 'invisible', '']], ['﻿', ['Byte order mark', 'invisible', '']], ['­', ['Soft hyphen', 'invisible', '']], ['᠎', ['Mongolian vowel separator', 'invisible', '']],
+  ['‎', ['Left-to-right mark', 'bidi', '']], ['‏', ['Right-to-left mark', 'bidi', '']], ['؜', ['Arabic letter mark', 'bidi', '']],
+  ['‪', ['Left-to-right embedding', 'bidi', '']], ['‫', ['Right-to-left embedding', 'bidi', '']], ['‬', ['Pop directional formatting', 'bidi', '']],
+  ['‭', ['Left-to-right override', 'bidi', '']], ['‮', ['Right-to-left override', 'bidi', '']], ['⁦', ['Left-to-right isolate', 'bidi', '']],
+  ['⁧', ['Right-to-left isolate', 'bidi', '']], ['⁨', ['First strong isolate', 'bidi', '']], ['⁩', ['Pop directional isolate', 'bidi', '']],
+  ['‘', ['Left single quote', 'typo', "'"]], ['’', ['Right single quote', 'typo', "'"]], ['“', ['Left double quote', 'typo', '"']], ['”', ['Right double quote', 'typo', '"']],
+  ['′', ['Prime', 'typo', "'"]], ['″', ['Double prime', 'typo', '"']], ['–', ['En dash', 'typo', '-']], ['—', ['Em dash', 'typo', '-']], ['−', ['Minus sign', 'typo', '-']],
+  ['‐', ['Hyphen', 'typo', '-']], ['‑', ['Non-breaking hyphen', 'typo', '-']], ['…', ['Ellipsis', 'typo', '...']],
+  [' ', ['Line separator', 'line', '\n']], [' ', ['Paragraph separator', 'line', '\n']], ['\r', ['Carriage return (Windows line end)', 'line', '']],
+]);
+const LOOK = { а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', ԁ: 'd', ɡ: 'g', А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', І: 'I', Ј: 'J', Ѕ: 'S', ο: 'o', ν: 'v', Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X' };
+export const HIDDEN_KINDS = [['invisible', 'Invisible'], ['bidi', 'Direction marks'], ['space', 'Odd spaces'], ['control', 'Control'], ['lookalike', 'Look-alike letters'], ['typo', 'Curly quotes, dashes'], ['line', 'Line ends']];
+// hiddenAt: what a character is, or null if it's plain. Look-alikes count only inside words that also have Latin
+// letters (so Russian or Greek text isn't flagged), and a joiner next to an emoji is part of that emoji.
+function hiddenAt(t, i) {
+  const ch = t[i], cp = ch.codePointAt(0);
+  if (HC.has(ch)) {
+    if (ch === '\r' && t[i + 1] === '\n') return { ch, name: 'Windows line end (CR LF)', kind: 'line', fix: '' };
+    if (ch === '‍' && /\p{Extended_Pictographic}/u.test(t.slice(Math.max(0, i - 2), i) + t.slice(i + 1, i + 3))) return null;
+    const [name, kind, fix] = HC.get(ch); return { ch, name, kind, fix };
+  }
+  if ((cp < 32 && ch !== '\n' && ch !== '\t') || cp === 127 || (cp >= 0x80 && cp < 0xa0)) return { ch, name: 'Control character', kind: 'control', fix: '' };
+  if (ch in LOOK) {
+    let a = i, b = i; while (a > 0 && /\p{L}/u.test(t[a - 1])) a--; while (b < t.length - 1 && /\p{L}/u.test(t[b + 1])) b++;
+    if (/[A-Za-z]/.test(t.slice(a, b + 1))) return { ch, name: `Look-alike of "${LOOK[ch]}" (${/[Ͱ-Ͽ]/.test(ch) ? 'Greek' : 'Cyrillic'})`, kind: 'lookalike', fix: LOOK[ch] };
+  }
+  return null;
+}
+export function hiddenScan(text) {
+  const by = new Map(); let line = 1;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\n') { line++; continue; }
+    const h = hiddenAt(text, i); if (!h) continue;
+    const k = h.name; const e = by.get(k) || { ...h, code: 'U+' + h.ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'), count: 0, lines: [] };
+    e.count++; if (e.lines.at(-1) !== line && e.lines.length < 20) e.lines.push(line);
+    by.set(k, e);
+  }
+  const order = HIDDEN_KINDS.map(([k]) => k);
+  return [...by.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || b.count - a.count);
+}
+// hiddenParts: the text split into plain runs and flagged characters, for drawing. hiddenClean: the fixed text.
+export function hiddenParts(text) {
+  const parts = []; let plain = '';
+  for (let i = 0; i < text.length; i++) { const h = hiddenAt(text, i); if (h) { if (plain) parts.push(plain); plain = ''; parts.push(h); } else plain += text[i]; }
+  if (plain) parts.push(plain);
+  return parts;
+}
+export function hiddenClean(text, kinds = new Set(['invisible', 'bidi', 'space', 'control', 'lookalike'])) {
+  let o = '';
+  for (let i = 0; i < text.length; i++) { const h = hiddenAt(text, i); o += h && kinds.has(h.kind) ? h.fix : text[i]; }
+  return o;
+}
+
+// contrastFix: the nearest text colour (mixed toward black or white) that reaches `target` on bg, or null if neither can.
+export function contrastFix(fg, bg, target) {
+  const mix = (to, t) => ({ r: Math.round(fg.r + (to - fg.r) * t), g: Math.round(fg.g + (to - fg.g) * t), b: Math.round(fg.b + (to - fg.b) * t) });
+  const tries = [0, 255].map((to) => {
+    if (contrast(mix(to, 1), bg) < target) return null;
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 20; k++) { const m = (lo + hi) / 2; if (contrast(mix(to, m), bg) >= target) hi = m; else lo = m; }
+    return { t: hi, c: mix(to, hi) };
+  }).filter(Boolean).sort((a, b) => a.t - b.t);
+  return tries[0]?.c || null;
+}
+export const hex6 = ({ r, g, b }) => '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+
+// ---- 5.4 tools: user agent, semver, Markdown table, CSS units, hex ----
+
+// uaParse reads a User-Agent string. Order matters: Edge, Opera and Samsung also say "Chrome", and Chrome also says "Safari".
+const UA_BROWSERS = [
+  ['Edge', /Edg(?:e|A|iOS)?\/([\d.]+)/], ['Opera', /(?:OPR|Opera)\/([\d.]+)/], ['Samsung Internet', /SamsungBrowser\/([\d.]+)/],
+  ['Vivaldi', /Vivaldi\/([\d.]+)/], ['Yandex', /YaBrowser\/([\d.]+)/], ['UC Browser', /UCBrowser\/([\d.]+)/],
+  ['Firefox', /(?:Firefox|FxiOS)\/([\d.]+)/], ['Chrome', /(?:Chrome|CriOS)\/([\d.]+)/],
+  ['Internet Explorer', /(?:MSIE |Trident\/.*rv:)([\d.]+)/], ['Safari', /Version\/([\d.]+).*Safari/],
+];
+const UA_BOT = /([\w.-]*(?:bot|crawler|spider|slurp)[\w.-]*|facebookexternalhit|curl|wget|python-requests|go-http-client|okhttp|axios|postmanruntime|headlesschrome|lighthouse)(?:\/([\d.]+))?/i;
+const WIN_NT = { '10.0': '10 or 11', '6.3': '8.1', '6.2': '8', '6.1': '7', '6.0': 'Vista', '5.1': 'XP' };
+export function uaParse(ua) {
+  const s = String(ua || '').trim(), r = { browser: '', version: '', engine: '', os: '', osVersion: '', device: 'Desktop', model: '', cpu: '', bot: '', frozen: false };
+  if (!s) return r;
+  const bot = UA_BOT.exec(s);
+  if (bot) { r.bot = bot[1] + (bot[2] ? ' ' + bot[2] : ''); r.device = 'Bot'; }
+  for (const [name, re] of UA_BROWSERS) { const m = re.exec(s); if (m) { r.browser = name; r.version = m[1]; break; } }
+  const ios = /\b(iPhone|iPad|iPod)\b.*? OS (\d+(?:_\d+)*)/.exec(s);
+  let m;
+  if (ios) { r.os = ios[1] === 'iPad' ? 'iPadOS' : 'iOS'; r.osVersion = ios[2].replace(/_/g, '.'); r.model = ios[1]; }
+  else if ((m = /Windows NT ([\d.]+)/.exec(s))) { r.os = 'Windows'; r.osVersion = WIN_NT[m[1]] || m[1]; r.frozen = m[1] === '10.0'; }
+  else if ((m = /Android ?([\d.]*)/.exec(s))) {
+    r.os = 'Android'; r.osVersion = m[1];
+    const model = /Android[^;)]*;(?: [a-z]{2}[-_][a-zA-Z]{2};)? ([^;)]+?)(?: Build\/|\))/.exec(s);
+    if (model && model[1] !== 'K') r.model = model[1].trim();
+    r.frozen = /Android 10; K\)/.test(s);
+  } else if ((m = /Mac OS X (\d+(?:[_.]\d+)*)/.exec(s))) { r.os = 'macOS'; r.osVersion = m[1].replace(/_/g, '.'); r.frozen = r.osVersion === '10.15.7'; }
+  else if (/CrOS/.test(s)) r.os = 'ChromeOS';
+  else if ((m = /(Ubuntu|Fedora|Debian|Linux)/.exec(s))) r.os = m[1];
+  if (ios || /CriOS|FxiOS|EdgiOS/.test(s)) r.engine = 'WebKit';
+  else if (/Trident\//.test(s)) r.engine = 'Trident';
+  else if (/Edge\/\d/.test(s)) r.engine = 'EdgeHTML';
+  else if (/Chrome\/|Chromium\//.test(s)) r.engine = 'Blink';
+  else if (/Gecko\/\d/.test(s)) r.engine = 'Gecko';
+  else if (/AppleWebKit\//.test(s)) r.engine = 'WebKit';
+  if (!r.bot) r.device = /iPad|Tablet/.test(s) || (/Android/.test(s) && !/Mobile/.test(s)) ? 'Tablet' : /Mobi|iPhone|iPod|Android/.test(s) ? 'Mobile' : /SmartTV|SMART-TV|Tizen|Web0S/.test(s) ? 'TV' : 'Desktop';
+  r.cpu = /x86_64|Win64|x64|amd64|WOW64/i.test(s) ? 'x86, 64-bit' : /arm64|aarch64/i.test(s) ? 'ARM, 64-bit' : /armv\d|arm;/i.test(s) ? 'ARM' : /i[3-6]86/.test(s) ? 'x86, 32-bit' : '';
+  return r;
+}
+export const uaLine = (r) => [r.bot || [r.browser, r.version.split('.')[0]].filter(Boolean).join(' '), [r.os, r.osVersion].filter(Boolean).join(' '), r.device].filter(Boolean).join(' · ') || 'Not recognised';
+
+// Semantic versions and npm-style ranges (^ ~ x * hyphen ||), so you can check what a package.json range allows.
+const SV = /^\s*[v=]?\s*(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?\s*$/;
+export function svParse(s) {
+  const m = SV.exec(s);
+  return m ? { major: +m[1], minor: +m[2], patch: +m[3], pre: m[4] ? m[4].split('.') : [], build: m[5] || '' } : null;
+}
+export const svText = (v) => `${v.major}.${v.minor}.${v.patch}${v.pre.length ? '-' + v.pre.join('.') : ''}`;
+export function svCompare(a, b) {
+  for (const k of ['major', 'minor', 'patch']) if (a[k] !== b[k]) return a[k] < b[k] ? -1 : 1;
+  if (!a.pre.length || !b.pre.length) return Math.sign(b.pre.length - a.pre.length); // a release is above its pre-releases
+  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+    const x = a.pre[i], y = b.pre[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (x === y) continue;
+    const nx = /^\d+$/.test(x), ny = /^\d+$/.test(y);
+    if (nx && ny) return +x < +y ? -1 : 1;
+    if (nx !== ny) return nx ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+const SV_PART = /^[v=]?(\d+|[xX*])?(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const svV = (ma, mi, pa, pre = []) => ({ major: ma, minor: mi, patch: pa, pre, build: '' });
+// one token (op + partial version) → comparators, the way npm desugars it.
+function svToken(op, ver) {
+  const m = SV_PART.exec(ver);
+  if (!m) throw new Error(`"${op}${ver}" is not a version or range.`);
+  const x = (p) => p === undefined || /^[xX*]$/.test(p);
+  const [ma, mi, pa] = [m[1], m[2], m[3]].map((p) => (x(p) ? null : +p)), pre = m[4] ? m[4].split('.') : [];
+  if (ma === null) return op === '<' || op === '>' ? [{ op: '<', v: svV(0, 0, 0, ['0']) }] : [];
+  const lo = svV(ma, mi ?? 0, pa ?? 0, pre), Z = ['0'];
+  const up = mi === null ? svV(ma + 1, 0, 0, Z) : pa === null ? svV(ma, mi + 1, 0, Z) : null; // end of an x-range
+  if (op === '^') {
+    const hi = ma > 0 || mi === null ? svV(ma + 1, 0, 0, Z) : mi > 0 || pa === null ? svV(0, mi + 1, 0, Z) : svV(0, 0, pa + 1, Z);
+    return [{ op: '>=', v: lo }, { op: '<', v: hi }];
+  }
+  if (op === '~' || op === '~>') return [{ op: '>=', v: lo }, { op: '<', v: mi === null ? svV(ma + 1, 0, 0, Z) : svV(ma, mi + 1, 0, Z) }];
+  if (op === '' || op === '=') return up ? [{ op: '>=', v: lo }, { op: '<', v: up }] : [{ op: '=', v: lo }];
+  if (op === '>') return up ? [{ op: '>=', v: up.pre.length ? { ...up, pre: [] } : up }] : [{ op: '>', v: lo }];
+  if (op === '>=') return [{ op: '>=', v: lo }];
+  if (op === '<') return [{ op: '<', v: up ? { ...lo, pre: Z } : lo }];
+  if (op === '<=') return up ? [{ op: '<', v: up }] : [{ op: '<=', v: lo }];
+  throw new Error(`Unknown operator "${op}".`);
+}
+// svRange: "^1.2 || >=3.0.0 <3.5" → a list of sets; a version matches when it meets every comparator of one set.
+export function svRange(text) {
+  const t = String(text).trim();
+  return (t === '' ? ['*'] : t.split('||')).map((part) => {
+    const hy = /^\s*(\S+)\s+-\s+(\S+)\s*$/.exec(part);
+    if (hy) {
+      const hi = svToken('<=', hy[2]);
+      return [...svToken('>=', hy[1]), ...hi];
+    }
+    const toks = part.replace(/(\^|~>?|[<>]=?|=)\s+/g, '$1').trim().split(/\s+/).filter(Boolean);
+    return toks.flatMap((tok) => { const m = /^(\^|~>?|[<>]=?|=)?(.*)$/.exec(tok); return svToken(m[1] || '', m[2]); });
+  });
+}
+const svTest = (v, { op, v: w }) => { const c = svCompare(v, w); return op === '<' ? c < 0 : op === '<=' ? c <= 0 : op === '>' ? c > 0 : op === '>=' ? c >= 0 : c === 0; };
+export function svSatisfies(v, sets) {
+  return sets.some((set) => set.every((c) => svTest(v, c)) &&
+    // npm rule: a pre-release only matches when the range names a pre-release of the same x.y.z
+    (!v.pre.length || set.some((c) => c.v.pre.length && !(c.v.pre.length === 1 && c.v.pre[0] === '0') && c.v.major === v.major && c.v.minor === v.minor && c.v.patch === v.patch)));
+}
+// svExplain: the sets in plain comparators, with the "-0" lower bound trick hidden.
+export const svExplain = (sets) => sets.map((set) => (set.length ? set.map((c) => c.op + svText(c.v).replace(/-0$/, '')).join(' ') : 'any version')).join('  or  ');
+
+// mdTable: rows (the first is the header) → a GitHub Markdown table with lined-up columns.
+// align: 'auto' (numbers right), 'left', 'center', 'right', or a list per column ('l' | 'c' | 'r' | '').
+const mdNum = /^-?[\d,]*\.?\d+%?$/;
+export function mdTable(rows, align = 'auto', pad = true) {
+  const w = Math.max(...rows.map((r) => r.length));
+  const cells = rows.map((r) => Array.from({ length: w }, (_, i) => String(r[i] ?? '').trim().replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>')));
+  const al = Array.from({ length: w }, (_, i) => {
+    if (Array.isArray(align)) return align[i] || '';
+    if (align !== 'auto') return align[0];
+    const body = cells.slice(1).map((r) => r[i]).filter(Boolean);
+    return body.length && body.every((c) => mdNum.test(c)) ? 'r' : '';
+  });
+  const len = (c) => [...c].length;
+  const wid = al.map((a, i) => Math.max(3, ...cells.map((r) => len(r[i]))));
+  const fit = (c, i) => {
+    if (!pad) return c;
+    const room = wid[i] - len(c);
+    return al[i] === 'r' ? ' '.repeat(room) + c : al[i] === 'c' ? ' '.repeat(room >> 1) + c + ' '.repeat(room - (room >> 1)) : c + ' '.repeat(room);
+  };
+  const dash = (a, i) => { const n = pad ? wid[i] : 3; return a === 'l' ? ':' + '-'.repeat(n - 1) : a === 'r' ? '-'.repeat(n - 1) + ':' : a === 'c' ? ':' + '-'.repeat(n - 2) + ':' : '-'.repeat(n); };
+  const line = (r) => '| ' + r.map(fit).join(' | ') + ' |';
+  return [line(cells[0]), '| ' + al.map(dash).join(' | ') + ' |', ...cells.slice(1).map(line)].join('\n');
+}
+const MD_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+// mdRows: what was pasted → rows. A Markdown table (to tidy it), a JSON list of objects, or CSV/TSV (a copy from Excel or Sheets is TSV).
+export function mdRows(text) {
+  const t = text.trim();
+  if (!t) return { rows: [] };
+  const lines = t.split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length >= 2 && lines[0].includes('|') && MD_SEP.test(lines[1])) {
+    const cells = (l) => l.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+    const align = cells(lines[1]).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'c' : c.endsWith(':') ? 'r' : c.startsWith(':') ? 'l' : ''));
+    return { from: 'Markdown', align, rows: [cells(lines[0]), ...lines.slice(2).map(cells)] };
+  }
+  if (/^[[{]/.test(t)) {
+    let v;
+    try { v = JSON.parse(t); } catch (e) { return { rows: [], error: `Not valid JSON: ${e.message}` }; }
+    const list = Array.isArray(v) ? v : [v];
+    if (!list.length || !list.every((o) => o && typeof o === 'object')) return { rows: [], error: 'Use a JSON list of objects, such as [{"name":"Ada"}].' };
+    if (list.every(Array.isArray)) return { from: 'JSON', rows: list.map((r) => r.map((c) => (c !== null && typeof c === 'object' ? JSON.stringify(c) : String(c ?? '')))) };
+    const keys = [...new Set(list.flatMap((o) => Object.keys(o)))];
+    return { from: 'JSON', rows: [keys, ...list.map((o) => keys.map((k) => (o[k] !== null && typeof o[k] === 'object' ? JSON.stringify(o[k]) : String(o[k] ?? ''))))] };
+  }
+  try {
+    const d = guessDelim(t);
+    return { from: d === '\t' ? 'TSV' : 'CSV', rows: csvRows(t, d) };
+  } catch (e) { return { rows: [], error: e.message }; }
+}
+export const csvFromRows = (rows) => rows.map((r) => r.map((c) => (/[",\n\r]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(',')).join('\n');
+
+// CSS lengths: one value in every common unit, and fluid clamp() sizes.
+export const CSS_UNITS = ['px', 'rem', 'em', '%', 'pt', 'vw', 'vh', 'vmin', 'vmax', 'in', 'cm', 'mm'];
+const CSS_ABS = { px: 1, pt: 96 / 72, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6 };
+export function cssLen(s) {
+  const m = /^\s*(-?\d*\.?\d+)\s*(px|rem|em|pt|pc|in|cm|mm|q|vw|vh|vmin|vmax|%)?\s*;?\s*$/i.exec(s);
+  return m ? { n: +m[1], unit: (m[2] || 'px').toLowerCase() } : null;
+}
+// c: { root, parent, vw, vh } in px.
+const cssPer = (unit, c) => CSS_ABS[unit] ?? { rem: c.root, em: c.parent, '%': c.parent / 100, vw: c.vw / 100, vh: c.vh / 100, vmin: Math.min(c.vw, c.vh) / 100, vmax: Math.max(c.vw, c.vh) / 100 }[unit];
+const css4 = (x) => String(+x.toFixed(4));
+export const cssAll = (len, c) => { const px = len.n * cssPer(len.unit, c); return CSS_UNITS.map((u) => [u, css4(px / cssPer(u, c)) + u]); };
+// cssClamp: a size that grows from minPx at a minVw-wide screen to maxPx at maxVw. rem + vw keeps browser zoom working.
+export function cssClamp(minPx, maxPx, minVw, maxVw, root = 16) {
+  if (!(maxVw > minVw)) return { error: 'The wide screen must be wider than the narrow one.' };
+  const slope = (maxPx - minPx) / (maxVw - minVw), base = minPx - slope * minVw;
+  const lo = Math.min(minPx, maxPx), hi = Math.max(minPx, maxPx), sign = base < 0 ? '-' : '+';
+  return { css: `clamp(${css4(lo / root)}rem, ${css4(slope * 100)}vw ${sign} ${css4(Math.abs(base) / root)}rem, ${css4(hi / root)}rem)`, at: (w) => Math.min(hi, Math.max(lo, base + slope * w)) };
+}
+
+// Hex: the usual ways to write bytes in code (the dump itself is hexDump above).
+export const HEX_FORMATS = [['plain', 'Hex'], ['spaced', 'Spaced'], ['escaped', '\\x'], ['c', 'C array'], ['base64', 'Base64']];
+export function hexAs(bytes, fmt) {
+  const hx = Array.from(bytes, (b) => b.toString(16).padStart(2, '0'));
+  if (fmt === 'spaced') return hx.join(' ');
+  if (fmt === 'escaped') return hx.map((x) => '\\x' + x).join('');
+  if (fmt === 'c') return `{\n${hx.map((x) => '0x' + x).reduce((a, x, i) => a + (i % 12 ? ', ' : i ? ',\n  ' : '  ') + x, '')}\n}`;
+  if (fmt === 'base64') { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }
+  return hx.join('');
+}
+// hexParse: hex in any of the forms above (0x, \x, spaces, commas, braces) → bytes; null when it is not hex.
+export function hexParse(s) {
+  const t = String(s).replace(/0x|\\x/gi, '').replace(/[\s,{};:]/g, '');
+  if (!t || t.length % 2 || /[^0-9a-f]/i.test(t)) return null;
+  return Uint8Array.from(t.match(/../g), (x) => parseInt(x, 16));
+}

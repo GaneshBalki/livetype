@@ -973,3 +973,355 @@ TwdBbGfOXz6w9DKeyX/4ARcTQLT0TDl890bk
   await assert.rejects(C.jwtSign('RS256', '', '{}', 'x'), /supports HS256/);
   console.log('keys, certificates and sizes ok');
 }
+
+// YAML, subnets, chmod, HTML entities, escapes, HTTP status codes
+{
+const C = await import('../js/toolcore.js');
+const Y = (s) => { const r = C.yamlParse(s); if (r.error) throw new Error(`line ${r.line}: ${r.error}`); return r.value; };
+// YAML basics
+assert.deepEqual(Y('a: 1\nb: two\nc: true\nd: null\ne: ~\nf: 1.5\ng: "x: y"\nh: \'it\'\'s\''), { a: 1, b: 'two', c: true, d: null, e: null, f: 1.5, g: 'x: y', h: "it's" });
+assert.deepEqual(Y('list:\n  - a\n  - b\nsame:\n- x\n- y'), { list: ['a', 'b'], same: ['x', 'y'] });
+assert.deepEqual(Y('- name: a\n  port: 80\n- name: b\n  tags: [x, "y", 3]\n'), [{ name: 'a', port: 80 }, { name: 'b', tags: ['x', 'y', 3] }]);
+assert.deepEqual(Y('a: {b: 1, c: [1, 2], d: "e, f"}  # note'), { a: { b: 1, c: [1, 2], d: 'e, f' } });
+assert.deepEqual(Y('url: http://x.com:8080/a#b # c\npath: C:\\dir'), { url: 'http://x.com:8080/a#b', path: 'C:\\dir' });
+assert.deepEqual(Y('s: |\n  line 1\n  line 2\nf: >\n  one\n  two\n\n  three\nk: |-\n  x\nz: 1'), { s: 'line 1\nline 2\n', f: 'one two\nthree\n', k: 'x', z: 1 });
+assert.deepEqual(Y('keep: |+\n  a\n\nnext: 1'), { keep: 'a\n\n', next: 1 });
+assert.deepEqual(Y('base: &b\n  x: 1\n  y: 2\nuse:\n  <<: *b\n  y: 3\nref: *b'), { base: { x: 1, y: 2 }, use: { y: 3, x: 1 }, ref: { x: 1, y: 2 } });
+assert.deepEqual(Y('- - a\n  - b\n- - c'), [['a', 'b'], ['c']]);
+assert.deepEqual(Y('---\na: 1\n---\nb: 2\n'), [{ a: 1 }, { b: 2 }]);
+assert.deepEqual(Y('plain text\n  more'), 'plain text more');
+assert.deepEqual(Y('{"json": [1, 2, {"ok": true}]}'), { json: [1, 2, { ok: true }] });
+assert.deepEqual(Y('n: 12345678901234567890\nh: 0x1F\no: 0o17\nv: !!str 0123\nempty:\n'), { n: 12345678901234567890n, h: 31, o: 15, v: '0123', empty: null });
+assert.deepEqual(Y('"quoted key": 1\n__proto__: x'), JSON.parse('{"quoted key": 1, "__proto__": "x"}'));
+assert.equal(Object.getPrototypeOf(Y('__proto__: {a: 1}')), Object.prototype);
+assert.deepEqual(Y('msg: "line\\none \\u00e9"\nmulti: "a\n  b"'), { msg: 'line\none é', multi: 'a b' });
+// Compose / Kubernetes / Actions shapes
+const compose = Y(`version: "3.9"
+services:
+  web:
+    image: nginx:1.25
+    ports:
+      - "8080:80"
+    environment:
+      - KEY=value
+    depends_on: [db]
+  db:
+    image: postgres:16   # database
+`);
+assert.deepEqual(compose.services.web.ports, ['8080:80']);
+assert.equal(compose.services.db.image, 'postgres:16');
+const k8s = Y(`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+  labels: {app: web}
+spec:
+  template:
+    spec:
+      containers:
+        - name: web
+          image: app:1.0
+          args: ["--port", "80"]
+          resources:
+            limits:
+              memory: 128Mi
+`);
+assert.equal(k8s.spec.template.spec.containers[0].resources.limits.memory, '128Mi');
+const gha = Y(`on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        run: |
+          npm ci
+          npm test
+`);
+assert.equal(gha.jobs.test.steps[1].run, 'npm ci\nnpm test\n');
+assert.deepEqual(Object.keys(gha), ['on', 'jobs']);
+// warnings and errors
+let r = C.yamlParse('country: no\nversion: 1.10\nmode: 0755\ntime: 12:30');
+assert.equal(r.warnings.length, 4, JSON.stringify(r.warnings));
+assert.deepEqual(r.value, { country: 'no', version: 1.1, mode: 755, time: '12:30' });
+r = C.yamlParse('a: 1\n  b: 2'); assert.ok(r.error && r.line === 2, JSON.stringify(r));
+r = C.yamlParse('a:\n  b: 1\n c: 2'); assert.ok(r.error, JSON.stringify(r));
+r = C.yamlParse('a: [1, 2'); assert.ok(r.error && r.line === 1, JSON.stringify(r));
+r = C.yamlParse('a: *nope'); assert.match(r.error, /isn't defined/);
+r = C.yamlParse('a:\n\tb: 1'); assert.match(r.error, /tabs/);
+r = C.yamlParse('a: 1\na: 2'); assert.equal(r.warnings.length, 1); assert.equal(r.warnings[0].line, 2);
+r = C.yamlParse('key:value'); assert.match(r.warnings[0].msg, /space after/, JSON.stringify(r));
+const bomb = 'a: &a [x,x,x,x,x,x,x,x,x]\n' + 'bcdefghij'.split('').map((c, k) => `${c}: &${c} [${Array(9).fill('*' + 'abcdefghij'[k]).join(',')}]`).join('\n');
+assert.match(C.yamlParse(bomb).error, /billion/);
+// dump round trips
+const data = { name: 'x', n: 1, ok: true, nil: null, ver: '1.10', no: 'no', date: '2026-01-01', empty: '', list: [1, 'two', { k: 'v', l: [] }], nested: { a: { b: 'c' } }, text: 'a\nb\n', key: '- x', 'has space': 'y: z', o: {} };
+const yml = C.yamlDump(data);
+assert.deepEqual(Y(yml), data, yml);
+assert.equal(C.yamlDump({ a: [[1, 2], [3]] }), 'a:\n  - - 1\n    - 2\n  - - 3\n');
+assert.equal(C.yamlDump({ s: 'x\ny' }), 's: |-\n  x\n  y\n');
+assert.equal(C.yamlDump([{ a: 1, b: 2 }]), '- a: 1\n  b: 2\n');
+assert.equal(C.yamlDump('hi'), 'hi\n');
+console.log('yaml ok');
+// subnets
+let s = C.subnetInfo('192.168.1.10/24');
+const row = (x, k) => x.rows.find((q) => q[0] === k)[1];
+assert.equal(row(s, 'Network'), '192.168.1.0/24'); assert.equal(row(s, 'Broadcast'), '192.168.1.255'); assert.equal(row(s, 'Usable hosts'), '254');
+assert.equal(row(s, 'Type'), 'Private (RFC 1918)'); assert.equal(row(s, 'Wildcard mask'), '0.0.0.255');
+assert.equal(row(C.subnetInfo('10.1.2.3 255.255.240.0'), 'Network'), '10.1.0.0/20');
+assert.equal(row(C.subnetInfo('10.1.2.3 0.0.15.255'), 'Network'), '10.1.0.0/20');
+assert.equal(row(C.subnetInfo('8.8.8.8'), 'Usable hosts'), '1'); assert.equal(row(C.subnetInfo('8.8.8.8'), 'Type'), 'Public');
+assert.equal(row(C.subnetInfo('0.0.0.0/0'), 'Total addresses'), '4,294,967,296');
+assert.equal(row(C.subnetInfo('1.2.3.4/31'), 'Usable hosts'), '2');
+assert.match(C.subnetInfo('300.1.1.1/24').error, /0 to 255/);
+assert.match(C.subnetInfo('1.1.1.1 255.0.255.0').error, /1s must all come first/);
+s = C.subnetInfo('2001:db8:abcd:12::1/48');
+assert.equal(row(s, 'Network'), '2001:db8:abcd::/48'); assert.equal(row(s, 'Type'), 'Documentation'); assert.equal(row(s, 'Total addresses'), '2^80');
+assert.equal(row(s, 'Last address'), '2001:db8:abcd:ffff:ffff:ffff:ffff:ffff');
+assert.equal(C.ip6Text(C.ip6Big('2001:0db8:0000:0000:0001:0000:0000:0001')), '2001:db8::1:0:0:1');
+assert.equal(C.ip6Text(C.ip6Big('::ffff:192.0.2.1')), '::ffff:c000:201');
+assert.equal(C.ip6Text(C.ip6Big('fe80::1%eth0')), 'fe80::1');
+assert.equal(C.ip6Big('1::2::3'), null); assert.equal(C.ip6Big('12345::'), null);
+assert.equal(row(C.subnetInfo('fe80::1/64'), 'Total addresses'), '18,446,744,073,709,551,616');
+assert.match(row(C.subnetInfo('::1'), 'Reverse DNS'), /^1\.0\.0\..*ip6\.arpa$/);
+let sp = C.subnetSplit(C.subnetInfo('10.0.0.0/24'), 26);
+assert.equal(sp.count, 4); assert.deepEqual(sp.list[3], ['10.0.0.192/26', '10.0.0.192 – 10.0.0.255']);
+sp = C.subnetSplit(C.subnetInfo('2001:db8::/32'), 48); assert.equal(sp.count, 65536n); assert.equal(sp.list.length, 256); assert.equal(sp.list[1][0], '2001:db8:1::/48');
+console.log('subnets ok');
+// chmod
+assert.equal(C.chmodParse('755'), 0o755); assert.equal(C.chmodParse('chmod 0644 f'), 0o644); assert.equal(C.chmodParse('-rwxr-xr-x'), 0o755);
+assert.equal(C.chmodParse('drwxrwxrwt'), 0o1777); assert.equal(C.chmodParse('-rwsr-xr-x'), 0o4755); assert.equal(C.chmodParse('rw-r--r--'), 0o644); assert.equal(C.chmodParse('888'), null);
+let c = C.chmodInfo(0o755);
+assert.deepEqual([c.octal, c.symbolic, c.ugo], ['755', 'rwxr-xr-x', 'u=rwx,g=rx,o=rx']);
+assert.equal(c.words, 'Owner can read, write and run. Group can read and run. Others can read and run.');
+assert.equal(C.chmodInfo(0o600).words, 'Owner can read and write. Group has no access. Others has no access.'.replace('Others has', 'Others have'));
+c = C.chmodInfo(0o4777); assert.deepEqual([c.octal, c.symbolic], ['4777', 'rwsrwxrwx']); assert.equal(c.warnings.length, 2);
+assert.equal(C.chmodInfo(0o1777).symbolic, 'rwxrwxrwt'); assert.equal(C.chmodInfo(0o4644).symbolic, 'rwSr--r--');
+console.log('chmod ok');
+// html, escape, http
+assert.equal(C.htmlEncode(`<a href="x">Tom & 'Jé'</a>`), '&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jé&#39;&lt;/a&gt;');
+assert.equal(C.htmlEncode('é😀', true), '&#xE9;&#x1F600;');
+assert.equal(C.htmlEntityCount('&amp; &#39; &#x1F600; &nbsp; & x;'), 4);
+const str = 'He said "it\'s" \\ ok\n\t`${x}`';
+assert.equal(JSON.parse(C.ESCAPES.json[1](str)), str);
+for (const k of ['json', 'sql', 'shell', 'csv', 'regex']) assert.equal(C.unescapeString(C.ESCAPES[k][1](str), k).out, str, k);
+assert.equal(C.unescapeString(C.ESCAPES.template[1](str), 'json').out, str);
+assert.equal(C.ESCAPES.shell[1]('simple-name.txt'), 'simple-name.txt');
+assert.equal(C.ESCAPES.shell[1]("it's"), `'it'\\''s'`);
+assert.equal(C.unescapeString(`"a\\u00e9\\x41\\u{1F600}\\0"`, 'json').out, 'aéA😀\0');
+assert.match(C.unescapeString('\\u12', 'json').error, /four hex/);
+assert.equal(C.unescapeString(`echo "a \\"b\\"" 'c'`, 'shell').out, 'echo a "b" c');
+assert.ok(new RegExp(C.ESCAPES.regex[1]('a.b*(c)')).test('xa.b*(c)y'));
+assert.equal(C.httpFind('404')[0][1], 'Not Found'); assert.equal(C.httpFind('4xx').every(([c]) => c >= 400 && c < 500), true);
+assert.deepEqual(C.httpFind('rate limited').map(([c]) => c), [429]); assert.equal(C.httpFind('').length, C.HTTP_STATUS.length);
+console.log('html, escape, http ok');
+}
+// JSONPath, JSON Schema, Compose, .env, TOML, XML, logs
+{
+const C = await import('../js/toolcore.js');
+const store = { store: { books: [{ title: 'A', price: 8, tags: ['x'] }, { title: 'B', price: 12 }, { title: 'C', price: 30, tags: ['x', 'y'] }], bike: { price: 399 } } };
+const jp = (q) => C.jsonPath(store, q).matches.map((m) => m.value);
+assert.deepEqual(jp('$.store.books[*].title'), ['A', 'B', 'C']);
+assert.deepEqual(jp('$.store.books[?(@.price < 20)].title'), ['A', 'B']);
+assert.deepEqual(jp('$.store.books[?@.tags && @.price > 10].title'), ['C']);
+assert.deepEqual(jp('$..price'), [8, 12, 30, 399]);
+assert.deepEqual(jp('$.store.books[-1:].title'), ['C']);
+assert.deepEqual(jp('$.store.books[::-1].title'), ['C', 'B', 'A']);
+assert.deepEqual(jp("store.books[0,2]['title']"), ['A', 'C']);
+assert.deepEqual(jp('$.store.books[?(@.title =~ /^b$/i)].price'), [12]);
+assert.deepEqual(jp('$.store.books[?(@.tags.length > 1)].title'), ['C']);
+assert.equal(C.jsonPath(store, '$.store.books[0].title').matches[0].path, '$.store.books[0].title');
+assert.ok(C.jsonPath(store, '$.store[').error);
+assert.ok(C.jsonPath(store, '$.a[?(@.b <)]').error);
+const schema = { type: 'object', required: ['id', 'email'], additionalProperties: false, $defs: { role: { enum: ['admin', 'user'] } },
+  properties: { id: { type: 'integer', minimum: 1 }, email: { type: 'string', format: 'email' }, role: { $ref: '#/$defs/role' }, tags: { type: 'array', items: { type: 'string' }, uniqueItems: true } } };
+assert.deepEqual(C.jsonSchemaCheck(schema, { id: 1, email: 'a@b.co', role: 'user', tags: ['a'] }).errors, []);
+const bad = C.jsonSchemaCheck(schema, { id: 0, email: 'nope', role: 'root', tags: ['a', 'a'], extra: 1 }).errors.map((e) => e.path + ' ' + e.msg);
+assert.equal(bad.length, 5, bad.join('\n'));
+assert.ok(bad.some((e) => e.startsWith('$.email Not a valid email')));
+assert.ok(bad.some((e) => e.startsWith('$.id Should be 1 or more')));
+assert.deepEqual(C.jsonSchemaCheck({ $ref: 'https://x.test/s.json' }, 1).skipped, ['https://x.test/s.json']);
+assert.deepEqual(C.jsonSchemaCheck({ requird: ['a'] }, {}).unknown, ['requird']);
+assert.equal(C.jsonSchemaCheck({ oneOf: [{ type: 'integer' }, { type: 'number' }] }, 1).errors.length, 1);
+assert.equal(C.jsonSchemaCheck({ $ref: '#' }, 1).errors.length, 1); // a loop is reported, not a hang
+const inf = C.jsonSchemaInfer([{ a: 1, b: 'x' }, { a: 2.5 }]);
+assert.equal(inf.type, 'array'); assert.deepEqual(inf.items.required, ['a']); assert.equal(inf.items.properties.a.type, 'number');
+assert.deepEqual(C.jsonSchemaCheck(inf, [{ a: 1, b: 'x' }, { a: 2.5 }]).errors, []);
+const compose = `version: "3.8"
+services:
+  web:
+    image: nginx
+    ports:
+      - "8080:80"
+    depends_on: [dbb]
+    restrat: always
+  api:
+    build: .
+    ports: ["8080:3000"]
+    volumes:
+      - data:/var/lib
+      - ./src:/app
+  db:
+    image: postgres:16
+`;
+const cr = C.composeCheck(compose), msgs = cr.problems.map((p) => p.level + ' ' + p.line + ' ' + p.msg);
+assert.ok(msgs.some((m) => /^error 7 .*"dbb".*Did you mean db\?/.test(m)), msgs.join('\n'));
+assert.ok(msgs.some((m) => /^error 8 .*"restrat".*Did you mean restart\?/.test(m)), msgs.join('\n'));
+assert.ok(msgs.some((m) => /Host port 8080 is used by both "web" and "api"/.test(m)));
+assert.ok(msgs.some((m) => /volume "data"/.test(m)));
+assert.ok(msgs.some((m) => /^warn 1 "version" is obsolete/.test(m)));
+assert.ok(msgs.some((m) => /nginx without a tag/.test(m)));
+assert.equal(cr.services.length, 3);
+assert.ok(C.composeCheck('services:\n  a:\n    image: x:1\n    depends_on: [b]\n  b:\n    image: x:1\n    depends_on: [a]\n').problems.some((p) => /circle: a → b → a/.test(p.msg)));
+assert.deepEqual(C.composeCheck('services:\n  a:\n    image: x:1\n    ports: ["${P}:80"]\n').problems, []);
+const env = C.envParse('# c\nexport A=1\nB = two words\nC="multi\nline" # note\nD=\'$A\'\nE=${A}${Z}\nA=3\nbad key=1\nF\nG=');
+assert.deepEqual(env.vars.map((v) => v.key), ['A', 'B', 'C', 'D', 'E', 'A', 'G']);
+assert.equal(env.vars[2].value, 'multi\nline'); assert.equal(env.vars[3].value, '$A');
+const ep = env.problems.map((p) => p.level + ' ' + p.line);
+assert.deepEqual(ep, ['warn 3', 'warn 3', 'warn 7', 'warn 8', 'error 9', 'error 10', 'note 11'], env.problems.map((p) => p.line + p.msg).join('\n'));
+assert.equal(C.envAs(env.vars, 'shell').split('\n')[0], 'export A=3');
+assert.ok(C.envAs(env.vars, 'docker').includes("-e 'B=two words'"));
+assert.equal(JSON.parse(C.envAs(env.vars, 'json')).A, '3');
+const toml = C.tomlParse(`title = "App" # c
+[owner]
+name = 'Tom'
+dob = 1979-05-27T07:32:00-08:00
+[db]
+ports = [ 8000, 8001,
+  8002 ]
+max = 9_007_199_254_740_993
+hex = 0xff
+"quoted key".x = { a = 1, b = [true, false] }
+[[fruit]]
+name = "apple"
+[fruit.color]
+hue = "red"
+[[fruit]]
+name = """two
+lines"""
+`);
+assert.equal(toml.error, undefined, toml.error + ' line ' + toml.line);
+assert.equal(toml.value.owner.dob, '1979-05-27T07:32:00-08:00');
+assert.deepEqual(toml.value.db.ports, [8000, 8001, 8002]);
+assert.equal(toml.value.db.max, 9007199254740993n); assert.equal(toml.value.db.hex, 255);
+assert.deepEqual(toml.value.db['quoted key'].x.b, [true, false]);
+assert.equal(toml.value.fruit[0].color.hue, 'red'); assert.equal(toml.value.fruit[1].name, 'two\nlines');
+assert.deepEqual(C.tomlParse(C.tomlDump(toml.value)).value, toml.value);
+assert.equal(C.tomlParse('a = 1\na = 2').line, 2);
+assert.equal(C.tomlParse('x = 012').line, 1);
+assert.equal(C.tomlParse('[a]\nb = 1\n[a]').line, 3);
+assert.ok(C.tomlParse('a = "x').error);
+assert.equal(C.tomlParse('{"__proto__": 1}'.replace(/.*/, '"__proto__" = 1')).value.__proto__, 1);
+assert.throws(() => C.tomlDump({ a: null }), /null/);
+const xml = C.xmlParse('<?xml version="1.0"?>\n<root a="1 &amp; 2"><item id="1">One</item><item id="2"><b>x</b></item><!-- c --><e/></root>');
+assert.equal(xml.error, undefined, xml.error);
+assert.equal(C.xmlFormat(xml.nodes), '<?xml version="1.0"?>\n<root a="1 &amp; 2">\n  <item id="1">One</item>\n  <item id="2">\n    <b>x</b>\n  </item>\n  <!-- c -->\n  <e/>\n</root>');
+assert.equal(C.xmlFormat(xml.nodes, '', true), '<?xml version="1.0"?><root a="1 &amp; 2"><item id="1">One</item><item id="2"><b>x</b></item><e/></root>');
+assert.deepEqual(C.xmlToJson(xml.nodes), { root: { '@a': '1 & 2', item: [{ '@id': '1', '#text': 'One' }, { '@id': '2', b: 'x' }], e: '' } });
+assert.deepEqual(C.xmlParse('<a>\n<b>\n</a>'), { error: "</a> doesn't match <b> from line 2.", line: 3 });
+assert.equal(C.xmlParse('<a>x & y</a>').error, 'A bare & must be written as &amp;.');
+assert.equal(C.xmlParse('<a/><b/>').error, 'XML allows one root element, and <b> is a second one.');
+assert.equal(C.xmlParse('<a x=1/>').error, 'The value of x needs quotes.');
+assert.equal(C.xmlParse('<a>\n<b>').line, 2);
+const log = C.logAnalyze(`2026-12-18T10:00:00Z INFO server started on :8080
+2026-12-18T10:00:05Z ERROR db timeout after 3000 ms
+java.lang.Exception: boom
+    at A.b(A.java:1)
+2026-12-18T10:00:09Z ERROR db timeout after 5000 ms
+{"level":"warn","msg":"slow request","time":1797602400}
+[debug] cache miss
+plain line`);
+assert.deepEqual(log.counts, { error: 2, warn: 1, info: 1, debug: 1, other: 1 }); // the exception line joins the error above it
+assert.equal(log.entries[1].text.split('\n').length, 3);
+const py = C.logAnalyze('2026-01-01T00:00:00Z ERROR boom\nTraceback (most recent call last):\n  File "a.py"\nValueError: bad');
+assert.equal(py.entries.length, 1);
+assert.equal(log.top[0].count, 2); assert.equal(log.top[0].shape, 'ERROR db timeout after <n> ms');
+assert.equal(log.first, '2026-12-18T10:00:00Z');
+console.log('jsonpath, schema, compose, env, toml, xml, logs ok');
+}
+{
+const C = await import('../js/toolcore.js');
+// bcrypt: OpenWall test vector, round trip, info
+assert.equal(C.bcryptVerify('U*U', '$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW').match, true);
+const bh = C.bcryptHash('pässwörd', 4);
+assert.match(bh.hash, /^\$2b\$04\$.{53}$/);
+assert.equal(C.bcryptVerify('pässwörd', bh.hash).match, true);
+assert.equal(C.bcryptVerify('password', bh.hash).match, false);
+assert.equal(C.bcryptInfo(bh.hash).cost, 4);
+assert.ok(C.bcryptInfo('nope').error);
+assert.equal(C.bcryptHash('x'.repeat(73), 4).long, true);
+// QR: size follows version; too much text is an error
+const q = C.qrEncode('https://devshire.in/tools/qr-code', 'M');
+assert.equal(q.version, 3); assert.equal(q.size, 29); assert.equal(q.rows.length, 29);
+assert.ok(C.qrEncode('x'.repeat(3000), 'H').error);
+assert.equal(C.wifiQr({ ssid: 'a;b', pass: 'p:q', auth: 'WPA', hidden: false }), String.raw`WIFI:T:WPA;S:a\;b;P:p\:q;;`);
+// JSON to code
+const jc = C.jsonToCode('{"user_id":1,"tags":["a"],"meta":{"ok":true}}', 'go', 'Root');
+assert.match(jc.code, /UserID +int64 +`json:"user_id"`/); assert.match(jc.code, /type Meta struct/); assert.equal(jc.types, 2);
+assert.ok(C.jsonToCode('42', 'go').error);
+// lines
+const lr = C.linesRun('b\na\n\nB\na', { sort: 'az', unique: true, icase: true, trim: true, empty: true });
+assert.equal(lr.text, 'a\nb'); assert.equal(lr.repeats, 2);
+assert.equal(C.linesRun('10\n9\n100', { sort: 'num' }).text, '9\n10\n100');
+// fake data is repeatable per seed
+const sp = C.fakeSpec('id\nemail\nplan: free|pro\nwhen: date');
+assert.equal(sp.fields.length, 4); assert.equal(sp.problems.length, 0);
+assert.deepEqual(C.fakeRows(sp.fields, 5, 7), C.fakeRows(sp.fields, 5, 7));
+assert.notDeepEqual(C.fakeRows(sp.fields, 5, 7), C.fakeRows(sp.fields, 5, 8));
+assert.match(C.fakeAs(C.fakeRows(sp.fields, 1, 1), 'sql', 'users'), /^INSERT INTO users \(id, email, plan, "when"\)/);
+// hidden characters
+const hs = C.hiddenScan('a​b pаy Привет‮');
+assert.deepEqual(hs.map((f) => f.code).sort(), ['U+0430', 'U+200B', 'U+202E']);
+assert.equal(C.hiddenClean('a​b c'), 'ab c');
+// contrast fix reaches the target
+const fx = C.contrastFix({ r: 136, g: 136, b: 136 }, { r: 255, g: 255, b: 255 }, 4.5);
+assert.ok(C.contrast(fx, { r: 255, g: 255, b: 255 }) >= 4.5); assert.equal(C.hex6(fx), '#767676');
+console.log('bcrypt, qr, json-code, lines, fake data, hidden chars, contrast ok');
+}
+
+// 5.4: user agent, semver, Markdown table, CSS units, hex
+{
+const C = await import('../js/toolcore.js');
+let u = C.uaParse('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.2210.91');
+assert.deepEqual([u.browser, u.version, u.engine, u.os, u.osVersion, u.device, u.cpu, u.frozen], ['Edge', '120.0.2210.91', 'Blink', 'Windows', '10 or 11', 'Desktop', 'x86, 64-bit', true]);
+u = C.uaParse('Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1');
+assert.deepEqual([u.browser, u.os, u.osVersion, u.device, u.engine], ['Safari', 'iOS', '17.1', 'Mobile', 'WebKit']);
+u = C.uaParse('Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/23.0 Chrome/115.0.0.0 Mobile Safari/537.36');
+assert.deepEqual([u.browser, u.os, u.model, u.device], ['Samsung Internet', 'Android', 'SM-S918B', 'Mobile']);
+u = C.uaParse('Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0');
+assert.deepEqual([u.browser, u.engine, u.os], ['Firefox', 'Gecko', 'Ubuntu']);
+u = C.uaParse('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)');
+assert.deepEqual([u.bot, u.device], ['Googlebot 2.1', 'Bot']);
+// semver: npm range rules
+const ok = (v, r) => C.svSatisfies(C.svParse(v), C.svRange(r));
+for (const [v, r] of [['1.9.9', '^1.2.3'], ['0.2.9', '^0.2.3'], ['0.0.3', '^0.0.3'], ['1.2.9', '~1.2.3'], ['1.5.0', '1.x'], ['2.3.4', '1.2.3 - 2.3'], ['3.1.0', '<2 || >=3'], ['1.2.3-beta.3', '^1.2.3-beta.2'], ['1.3.0', '>1.2'], ['5.0.0', '*'], ['1.2.0', '>= 1.2']])
+  assert.ok(ok(v, r), `${v} should match ${r}`);
+for (const [v, r] of [['2.0.0', '^1.2.3'], ['0.3.0', '^0.2.3'], ['0.0.4', '^0.0.3'], ['1.3.0', '~1.2.3'], ['2.4.0', '1.2.3 - 2.3'], ['1.3.0-beta', '^1.2.3-beta.2'], ['2.0.0-rc.1', '^1.0.0'], ['1.2.5', '>1.2'], ['1.1.9', '<1.2 >1.1.9']])
+  assert.ok(!ok(v, r), `${v} should not match ${r}`);
+assert.deepEqual(['1.0.0', '1.0.0-rc.1', '1.0.0-alpha', '1.0.0-alpha.1', '0.9.0'].map(C.svParse).sort(C.svCompare).map(C.svText), ['0.9.0', '1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-rc.1', '1.0.0']);
+assert.equal(C.svExplain(C.svRange('^1.2 || ~0.3')), '>=1.2.0 <2.0.0  or  >=0.3.0 <0.4.0');
+assert.throws(() => C.svRange('^1.a'));
+// Markdown table: auto right-aligns numbers, escapes pipes, round-trips
+const md = C.mdTable([['name', 'qty'], ['a|b', '12'], ['c', '3']]);
+assert.equal(md, '| name | qty |\n| ---- | --: |\n| a\\|b |  12 |\n| c    |   3 |');
+const back = C.mdRows(md);
+assert.equal(back.from, 'Markdown'); assert.deepEqual(back.rows[1], ['a|b', '12']); assert.deepEqual(back.align, ['', 'r']);
+assert.deepEqual(C.mdRows('[{"a":1,"b":{"c":2}},{"a":3}]').rows, [['a', 'b'], ['1', '{"c":2}'], ['3', '']]);
+assert.equal(C.mdRows('x\ty\n1\t2').from, 'TSV');
+assert.equal(C.csvFromRows([['a,b', 'c"d']]), '"a,b","c""d"');
+// CSS units and clamp
+const cfg = { root: 16, parent: 20, vw: 1440, vh: 900 };
+const all = Object.fromEntries(C.cssAll(C.cssLen('24px'), cfg));
+assert.equal(all.rem, '1.5rem'); assert.equal(all.em, '1.2em'); assert.equal(all.pt, '18pt'); assert.equal(all.vw, '1.6667vw');
+assert.equal(C.cssAll(C.cssLen('2rem'), cfg)[0][1], '32px');
+const cl = C.cssClamp(16, 24, 320, 1280);
+assert.equal(cl.css, 'clamp(1rem, 0.8333vw + 0.8333rem, 1.5rem)'); assert.equal(cl.at(800), 20);
+assert.ok(C.cssClamp(16, 24, 800, 800).error);
+// hex
+const bytes = new TextEncoder().encode('Hi!\n');
+assert.equal(C.hexDump(bytes), '00000000  ' + '48 69 21 0a'.padEnd(47) + '  |Hi!.|');
+assert.equal(C.hexAs(bytes, 'escaped'), '\\x48\\x69\\x21\\x0a'); assert.equal(C.hexAs(bytes, 'base64'), 'SGkhCg==');
+assert.deepEqual(C.hexParse(C.hexAs(bytes, 'c')), bytes); assert.equal(C.hexParse('abc'), null);
+console.log('user agent, semver, markdown table, css units, hex ok');
+}

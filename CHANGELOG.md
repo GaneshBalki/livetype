@@ -4,6 +4,79 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.4.0] - 2026-12-19
+
+### Added
+
+- Six new tools, all running in your browser:
+  - User-Agent Parser: browser, engine, system, device and bots; paste a log to count each kind. Your own browser's client hints too.
+  - Keyboard Event Viewer: event.key, event.code, keyCode, location and modifiers, with a ready if-statement. Keys are never saved.
+  - Semver Range Checker: which versions an npm range such as ^1.2.0 allows, the highest match, and the range in plain comparators.
+  - Markdown Table Generator: CSV, cells copied from Excel or Sheets, or JSON into a lined-up Markdown table; tidy a table or copy it back as CSV.
+  - CSS Unit Converter: px, rem, em, %, pt and viewport units, and fluid clamp() sizes.
+  - Hex Viewer: the bytes of text or any file as a hex dump, hex back to text, and bytes as \x, a C array or Base64.
+- The site now has 52 tools.
+
+### Changed
+
+- The word "live" in the home headline no longer sits in a box: it is green, with a small pulsing dot.
+
+## [5.3.0] - 2026-12-18
+
+### Added
+
+- Eight new tools, all running in your browser:
+  - QR Code Generator: links, text or Wi-Fi, with error correction and colors, as PNG or SVG.
+  - Image Converter: convert to WebP, JPEG or PNG, resize and set quality; camera and GPS data are removed.
+  - JSON to Code: Go, Python, Rust, Java and C# types from JSON.
+  - Line Tools: sort, remove repeats and empty lines, trim and reverse.
+  - Fake Data Generator: test rows as JSON, CSV, SQL or JSON lines, repeatable until you ask for new data.
+  - Hidden Character Finder: zero-width, direction (Trojan Source), odd spaces, control and look-alike characters, with a cleaner.
+  - Color Contrast Checker: WCAG AA and AAA grades and the closest color that passes.
+  - Bcrypt Hash and Verify: make a hash or check a password. Passwords are never saved or sent, and there is no share link.
+- The site now has 46 tools.
+
+## [5.2.0] - 2026-12-18
+
+### Added
+
+- Seven new tools, all running in your browser:
+  - JSONPath Tester: run a query on JSON and see each match and its path.
+  - JSON Schema Validator: check JSON against a schema, or make a schema from sample data.
+  - TOML Converter: TOML to JSON and back, with the line of each mistake.
+  - XML Formatter: format, minify and check XML, or turn it into JSON.
+  - Docker Compose Validator: find typos, port clashes, broken depends_on and missing volumes.
+  - Log Analyzer: count errors and warnings, find repeated messages, filter lines.
+  - .env Checker: find duplicates and bad lines, compare with .env.example, convert. Never saved or sent.
+- The site now has 38 tools.
+
+### Changed
+
+- The site opens in the dark theme for new visitors. The theme button still switches to light, and that choice is kept.
+- In the light theme the tool work area is light too; it stays dark in the dark theme.
+
+### Fixed
+
+- On tablet-width screens the search box no longer covers the logo and the theme button.
+- The tool lists on the home page and the Tools page now fit any number of tools per group, with rows still lined up.
+
+## [5.1.0] - 2026-12-18
+
+### Added
+
+- Six new tools, all running in your browser: YAML to JSON Converter (and back, with warnings for values that change type), Subnet Calculator (IPv4 and IPv6), Chmod Calculator, HTML Entities, String Escaper and HTTP Status Codes.
+- YAML colours in code views.
+
+### Changed
+
+
+- Home page: on wide screens the headline and the paste box now sit side by side, so no empty space on the left and right.
+
+### Fixed
+
+- The site stays up when the session database is unavailable; live sessions are then kept in memory.
+- The tool list on the left no longer jumps when you open another tool; it keeps its scroll spot.
+
 ## [5.0.0] - 2026-12-18
 
 ### Added
@@ -17,6 +90,7 @@ All notable changes to LiveType are recorded here. The format follows
 - New search box (Ctrl+K or ⌘K): tools listed by group with icons, matches underlined, and arrow keys to move.
 
 ### Changed
+
 
 - All buttons, inputs and menus now have square corners and matching heights.
 - Tool headers are calmer: a small tinted icon, no glow, a grey path line, so the tool gets your attention.
@@ -47,6 +121,7 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Changed
 
+
 - New design. The home page now puts the product first: a paste box and the live session demo side by side, then every tool in four plain lists (Data, Code, Encode, Text), then six short facts about live sessions. The demo opens mid-session so it is never empty, and the paste box shows example inputs being typed. On phones the tool list shows names only. The pill badge, the numbers strip, the grid background and the big dark banner are gone.
 - The tools page uses the same plain lists, with a simple title and search, and "Recently used" is now one line of links.
 - Tool pages have a smaller title, so the tool starts higher, and the guide below reads as a plain article: no boxes, plain numbered steps, and related tools as simple links.
@@ -69,10 +144,12 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Changed
 
+
 - A single line break in a Markdown paragraph is now a space, as on GitHub. End a line with two spaces or a backslash to force a break.
 
 ## [4.17.0] - 2026-12-11
 ### Changed
+
 - Hash Generator shows the hashes right under your text; "Compare a hash, or use a key (HMAC)" is folded below them and opens on its own when a compare hash is restored. Hex/Base64 moved into the results header.
 - Color Converter shows HEX, RGB, HSL and OKLCH up front; HWB, OKLab, LAB, LCH and Display P3 are under "More formats".
 - Regex Tester folds Replace; it opens on its own when a replacement is set or comes in a link.
@@ -88,6 +165,7 @@ All notable changes to LiveType are recorded here. The format follows
 ### Fixed
 - The home page now lists SSH Key Generator, Certificate Decoder and Byte Size Converter, so ⌘K finds them there too. A test now fails if a tool is missing from the home page.
 ### Changed
+
 - Regex Tester shows the four common flags (g, i, m, s); u, v and y sit behind "More" and open on their own when a pasted pattern uses them.
 - Shorter search-result descriptions for 12 tools (165 characters or less).
 - The "New" label on the home page points to the SSH key and certificate tools.
@@ -106,6 +184,7 @@ All notable changes to LiveType are recorded here. The format follows
 ## [4.14.0] - 2026-12-07
 
 ### Changed
+
 
 - Tools open simpler: extra boxes (Regex explanation, tests and other languages; Color contrast and shades; JWT signature check; UUID inspector; Cron in other formats; Timestamp in other cities; Meeting planner; Word Counter top words) start folded. Click a box title to open it; the page remembers which ones you opened.
 
@@ -186,6 +265,7 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Changed
 
+
 - Privacy: the JWT Decoder no longer has a Share live button, so a token's contents can't be sent to a session by accident.
 - Privacy: the JWT Decoder, Hash Generator and Base64 Encoder no longer keep what you paste when you reload the page. Only their settings are kept.
 - Case Converter: Title Case, Sentence case, lower and UPPER case now work on whole sentences. They keep punctuation, apostrophes, acronyms like NASA and names like iPhone, and Title Case keeps small words (of, and, the) lower case. Code names on their own line still convert as before.
@@ -218,6 +298,7 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Changed
 
+
 - Live session pages (host and viewer) have a new layout. The side cards are replaced by a row of icons on the right, like a dock. Click an icon to slide its panel open, and click it again (or press Esc) to close it. Icons show a count when new requests, questions or viewers arrive. On phones the icons sit at the bottom and panels slide up.
 - The editor, panel and icons now form one square window, with no rounded frame or green glow around the editor.
 - Code documents fill the whole editor, with no box inside the box and no second language bar. The host toolbar gets a Copy icon next to Replay and Download.
@@ -243,6 +324,7 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Changed
 
+
 - Pages load much faster on repeat visits. Styles, scripts and images are now cached by the browser and only downloaded again after a new release.
 - New share picture for links posted in chats and social media.
 - Live session pages: the host and viewer toolbars now use the same quiet icon buttons, empty panels ("No questions yet.", "Nobody yet.") sit in soft dashed boxes, and the download menu fades in.
@@ -258,6 +340,7 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Changed
 
+
 - Light mode now uses the same green as dark mode, so the site is one colour in both. The logo mark and browser tab icon are green too. In JSON Compare, "changed" is now amber so it never looks like "added".
 - Tool cards: the icon fills with colour on hover, and cards press in slightly when clicked. Turned off for people who prefer less motion.
 - The home page shows tools three to a row, so every row is full.
@@ -271,6 +354,7 @@ All notable changes to LiveType are recorded here. The format follows
 - cURL to Code reads Chrome's Windows "Copy as cURL (cmd)" format as well as the bash one.
 
 ### Changed
+
 
 - On phones, the Example, Clear and Share buttons stay together on their own row instead of wrapping one at a time.
 - On phones, the tool strip at the top scrolls to the tool you are on.
@@ -316,11 +400,13 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Changed
 
+
 - The guide under each tool is easier to read: "What it does" and "How to use it" sit side by side on wide screens, steps are numbered, and each question has its own row.
 
 ## [4.6.1] - 2026-11-30
 
 ### Changed
+
 
 - Diff checker: each input is now a card with a header bar showing its name, file name, and line and character count, and a green ring while you type in it.
 - Diff checker: the main controls sit in one panel, with Share link and Save PDF next to Copy diff and Discuss live.
@@ -340,11 +426,13 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Changed
 
+
 - The (i) help button opens on hover with a mouse. Click, tap and keyboard still work.
 
 ## [4.5.1] - 2026-11-30
 
 ### Changed
+
 
 - Home page title and description now mention the diff checker and developer tools, so search engines describe the whole site.
 
@@ -364,6 +452,7 @@ All notable changes to LiveType are recorded here. The format follows
 ## [4.3.1] - 2026-11-27
 
 ### Changed
+
 
 - Diff checker: "Open file" is now a compact file icon (hover says "Open a file from your computer"), and "How it works" moved into an (i) button next to the title.
 
@@ -388,6 +477,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Viewers get a notification when the host answers their question.
 
 ### Changed
+
 - Privacy page and home page describe the timer.
 
 ## [4.1.1] - 2026-11-26
@@ -409,6 +499,7 @@ All notable changes to LiveType are recorded here. The format follows
   on WhatsApp, LinkedIn, X and similar apps, and structured data for search engines.
 
 ### Changed
+
 - The example session on the home page is labelled "Example".
 - At most 300 sessions at a time. Replay keeps the most recent 512 KB of a session.
 
@@ -441,6 +532,7 @@ All notable changes to LiveType are recorded here. The format follows
   the question or the write-request form.
 
 ### Changed
+
 - Dropdowns (Text/language, font, size, case) have one consistent look. In
   Chromium-based browsers the open list is styled too.
 - Host toolbar: Replay and Download are icon buttons at the right end of the
@@ -486,6 +578,7 @@ All notable changes to LiveType are recorded here. The format follows
 ## [4.0.0] - 2026-11-26
 
 ### Changed
+
 - **LiveType is now DevShire** (devshire.in). Existing session links keep working.
 - New look: warm paper and ink colours with one orange accent, a serif
   headline and a new logo. Dark mode is black with green accents.
@@ -507,6 +600,7 @@ All notable changes to LiveType are recorded here. The format follows
 - Without `DATABASE_URL`, nothing changes: sessions stay in memory only.
 
 ### Changed
+
 - After a restart the pen returns to the host. Raised hands and pending write
   requests are cleared, and viewers rejoin with new IDs, so an unanswered
   question is still shown to the host but no longer to the viewer who asked it.
@@ -562,6 +656,7 @@ All notable changes to LiveType are recorded here. The format follows
   into a starting snapshot, so long sessions keep their most recent part.
 
 ### Changed
+
 - Viewer page: reactions, Raise hand, Request to write and questions moved into
   one panel on the right side of the document (below it on narrow screens).
 
@@ -597,6 +692,7 @@ All notable changes to LiveType are recorded here. The format follows
   and stops moving when the user prefers reduced motion.
 
 ### Changed
+
 - Host page: removed the "Your document" header row, and moved the Download
   menu into the formatting toolbar (right end). Download stays available while
   a viewer holds the pen.
@@ -619,6 +715,7 @@ All notable changes to LiveType are recorded here. The format follows
   (`web/test/sanitize.html`).
 
 ### Changed
+
 - **Breaking:** the shared document is now HTML instead of plain text. The editor is
   a rich-text area instead of a `<textarea>`. Clients from 1.x and 2.0 cannot share
   a session, so deploy server and clients together. Sessions are in memory, so no

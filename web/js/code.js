@@ -24,12 +24,14 @@ export const LANGS = {
   php: { name: 'PHP', ext: 'php', ...C, kw: kw('abstract array as break case catch class clone const continue declare default do echo else elseif empty enum extends false final finally fn for foreach function global if implements include instanceof interface isset match namespace new null print private protected public readonly require return static switch throw trait true try unset use var while yield') },
   powershell: { name: 'PowerShell', ext: 'ps1', line: '#', str: `"'`, nocase: true, kw: kw('begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for foreach function if in param process return switch throw trap try until using while') },
   json: { name: 'JSON', ext: 'json', str: '"', kw: kw('true false null') },
+  yaml: { name: 'YAML', ext: 'yaml', line: '#', str: `"'`, kw: kw('true false null') },
+  toml: { name: 'TOML', ext: 'toml', line: '#', str: `"'`, kw: kw('true false inf nan') },
   diff: { name: 'Diff', ext: 'diff', diff: true },
   plain: { name: 'Plain code', ext: 'txt', plain: true },
 };
 
 // langOf guesses the language from a file name ('' when unknown).
-const EXT = { mjs: 'javascript', cjs: 'javascript', jsx: 'javascript', tsx: 'typescript', h: 'c', hpp: 'cpp', cc: 'cpp', bash: 'shell', zsh: 'shell', patch: 'diff' };
+const EXT = { mjs: 'javascript', cjs: 'javascript', jsx: 'javascript', tsx: 'typescript', h: 'c', hpp: 'cpp', cc: 'cpp', bash: 'shell', zsh: 'shell', patch: 'diff', yml: 'yaml' };
 for (const [id, l] of Object.entries(LANGS)) if (!l.plain) EXT[l.ext] ??= id;
 export const langOf = (name) => (name && name.includes('.') ? EXT[name.split('.').pop().toLowerCase()] || '' : '');
 

@@ -554,4 +554,422 @@ var guides = map[string]*guide{
 			{"Can I get the result as a patch file?", "Yes. Copy diff copies a unified diff, the same format git diff produces."},
 		},
 	},
+	"yaml": {
+		About: []string{
+			"Convert YAML, the format of docker-compose, Kubernetes and GitHub Actions files, into JSON, or JSON into clean YAML. Anchors and aliases are expanded, multi-line text keeps its line breaks, and a file with several documents becomes a JSON list.",
+			"YAML has traps. Older tools read yes, no, on and off as true or false, 1.10 as the number 1.1, and 010 as the number 8. The page reads YAML the modern way (1.2) and warns you, with the line number, wherever another tool might read your file differently.",
+		},
+		Steps: []string{
+			"Paste YAML, or open or drop a file.",
+			"Read the JSON on the right, and any warnings below it.",
+			"Switch to JSON → YAML, or press Swap, to go the other way.",
+		},
+		FAQ: []faq{
+			{"Why does my value show a warning?", "Some YAML tools still follow the older 1.1 rules, where yes, no, on and off mean true or false and numbers like 1.10 lose their last zero. Put quotes around the value to keep it as text everywhere."},
+			{"Are comments kept?", "No. JSON has no comments, so they are dropped. Converting back to YAML gives clean YAML without them."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"subnet": {
+		About: []string{
+			"Type an IPv4 or IPv6 address with a prefix, such as 192.168.1.10/24, and see its network address, netmask, wildcard mask, broadcast address, first and last usable host and how many hosts fit.",
+			"The prefix is the number of bits that name the network; the rest name hosts. The page shows those bits, and can split the network into smaller subnets of any size.",
+		},
+		Steps: []string{
+			"Type an address with a prefix, or with a netmask such as 255.255.255.0.",
+			"Read the network, mask and host range, and copy what you need.",
+			"Open Split into smaller networks to plan subnets.",
+		},
+		FAQ: []faq{
+			{"Why are two addresses not usable?", "In IPv4 the first address names the network and the last is for broadcast, so a /24 has 256 addresses but 254 hosts. A /31 and /32 are exceptions, used for links and single hosts."},
+			{"Does it work with IPv6?", "Yes. IPv6 has no broadcast address, so every address in the range can be used. A /64 is the usual size for one LAN."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"chmod": {
+		About: []string{
+			"Linux and macOS give every file three sets of permissions: for its owner, its group and everyone else. Each set can read, write and run the file. chmod writes them as three digits such as 755, and ls -l shows them as letters such as rwxr-xr-x.",
+			"Type either form, or tick the boxes, and get the other form, the chmod commands, and a plain description. setuid, setgid and the sticky bit are explained, and risky modes such as 777 are flagged.",
+		},
+		Steps: []string{
+			"Type a mode such as 644 or rw-r--r--, pick a common one, or tick the boxes.",
+			"Copy the chmod command.",
+			"Read the warnings before using a mode that lets everyone write.",
+		},
+		FAQ: []faq{
+			{"What do 644 and 755 mean?", "644 lets the owner read and write and everyone else only read: right for most files. 755 also lets everyone run it or open it: right for programs and folders."},
+			{"Why is 777 a bad idea?", "It lets every user and program on the machine change or replace the file. Use 755 or 775 instead."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"html-entities": {
+		About: []string{
+			"Encode turns the characters that mean something in HTML, & < > \" and ', into entities such as &lt;, so text shows on a page as written instead of becoming tags. Tick the box to also write every non-ASCII character, such as é or ✓, as a number.",
+			"Decode turns any entity back into its character, named ones such as &nbsp; and &mdash; and numbered ones such as &#169;.",
+		},
+		Steps: []string{
+			"Pick Encode or Decode.",
+			"Paste your text.",
+			"Copy the result, or press Swap to go back.",
+		},
+		FAQ: []faq{
+			{"Is encoding enough to stop XSS?", "It makes text safe inside HTML content and quoted attributes. It is not enough inside a script tag, a URL or a style, which need their own escaping."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"escape": {
+		About: []string{
+			"Text with quotes, backslashes or line breaks has to be escaped before it can go inside a string in code. Type it once and get it ready for JSON and JavaScript, a template literal, SQL, the shell, a regular expression and a CSV field.",
+			"Unescape does the reverse: paste an escaped string, pick the format it came from, and get the plain text back.",
+		},
+		Steps: []string{
+			"Type or paste your text.",
+			"Copy the row for the language you need.",
+			"Switch to Unescape to read an escaped string.",
+		},
+		FAQ: []faq{
+			{"Should I escape SQL by hand?", "Only for a one-off query you run yourself. In code, always pass values as query parameters; never build SQL from user input."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"jsonpath": {
+		About: []string{
+			"Type a JSONPath query and see every match in your JSON as you type. Use it to try a query before you put it in code, a test or a config such as kubectl -o jsonpath.",
+			"Wildcards, deep scan (..), slices, unions and filters such as ?(@.price < 10) all work. Filters are read by the page, never run as code.",
+		},
+		Steps: []string{
+			"Paste JSON, or open a file.",
+			"Type a query such as $.store.books[*].title.",
+			"Switch to Paths to see where each match sits.",
+		},
+		FAQ: []faq{
+			{"Do I need the $ at the start?", "No. If you leave it out, the page adds it for you."},
+			{"Which filter operators work?", "== != < <= > >= and =~ with a regular expression, joined with && and ||, plus ! for not."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"json-schema": {
+		About: []string{
+			"Paste a JSON Schema and some JSON, and see every place the JSON breaks the schema, with the path and the rule. Use it to check API payloads, config files and test fixtures.",
+			"Keywords from drafts 2020-12, 2019-09 and 7 are checked, including $ref inside the schema, formats such as email and date, and if, then and else. A $ref that points to another URL is listed, never fetched.",
+		},
+		Steps: []string{
+			"Paste the schema on the left and the JSON on the right.",
+			"Read each error under the boxes.",
+			"No schema yet? Paste sample JSON and press Schema from data.",
+		},
+		FAQ: []faq{
+			{"Why is a keyword listed as not checked?", "The page shows keywords it does not know, so a typo such as requird does not pass in silence."},
+			{"Is the made schema final?", "No. It is a starting point from one sample. Add required fields, formats and limits by hand."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"toml": {
+		About: []string{
+			"Convert TOML, the format of Cargo.toml, pyproject.toml and many app configs, into JSON, or JSON into TOML. The page follows TOML 1.0 and shows the line of each mistake, such as a key set twice.",
+			"Dates and times stay as written, and integers too big for JavaScript are kept whole.",
+		},
+		Steps: []string{
+			"Paste TOML, or open a file.",
+			"Read the JSON, or the error with its line.",
+			"Switch to JSON → TOML, or press Swap, to go the other way.",
+		},
+		FAQ: []faq{
+			{"Are comments kept?", "No. JSON has no comments, so they are dropped."},
+			{"Why does JSON → TOML fail on null?", "TOML has no null. Remove the key or give it a value."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"xml": {
+		About: []string{
+			"Format XML with clean indents, minify it to one line, or turn it into JSON. If the XML is broken, the page shows the line and what is wrong, such as a tag that is never closed or a bare &.",
+			"Comments, CDATA and the XML declaration are kept. DTDs are kept as text and never expanded.",
+		},
+		Steps: []string{
+			"Paste XML, or open a file.",
+			"Pick Format, Minify or To JSON.",
+			"Copy or download the result.",
+		},
+		FAQ: []faq{
+			{"How do attributes look in JSON?", "As keys that start with @. Text next to child tags goes under #text, and a tag used more than once becomes a list."},
+			{"Does it check against an XSD?", "No. It checks that the XML is well formed, not that it follows a schema."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"docker-compose": {
+		About: []string{
+			"Paste a compose.yaml or docker-compose.yml and find the mistakes that make docker compose up fail or act strangely: a typo in a key, two services on the same host port, depends_on pointing at a service that does not exist, a loop in depends_on, or a volume or network that is never declared.",
+			"Each problem shows its line, and a typo shows the key you probably meant.",
+		},
+		Steps: []string{
+			"Paste the compose file, or open it.",
+			"Click a line number to jump to the problem.",
+			"Fix it in the box and see the list update.",
+		},
+		FAQ: []faq{
+			{"Why is version a warning?", "Docker Compose no longer uses the top-level version key, and prints a warning when it sees one. You can delete it."},
+			{"Does it pull images or read .env?", "No. It only reads the file you paste. Values with ${VARS} are skipped where they could change the result."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"log": {
+		About: []string{
+			"Paste a log and see at a glance how many errors, warnings and info lines it has, which messages repeat most, and the time it covers. Click a count to see only those lines, or type to filter.",
+			"Plain lines with a level word, JSON lines and stack traces are read. A stack trace stays with the line above it.",
+		},
+		Steps: []string{
+			"Paste a log, or open a log file.",
+			"Click Errors or Warnings to filter.",
+			"Read the top repeated messages to find the noisy one.",
+		},
+		FAQ: []faq{
+			{"How are repeats grouped?", "Numbers, ids, IP addresses and times are ignored, so the same message with a new id counts as one."},
+			{"How big a log can I paste?", "Several megabytes work. The list shows the first 500 matching lines; filter to narrow it down."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
+	"env": {
+		About: []string{
+			"Paste a .env file and find duplicate keys, bad names, spaces around =, quotes that never close and ${VARS} that are never set. Paste your .env.example too, to see which keys are missing.",
+			"You can also turn the file into JSON, YAML, a compose environment block, docker run flags or shell exports. Secrets can be hidden on screen.",
+		},
+		Steps: []string{
+			"Paste the .env file.",
+			"Read the problems, and click a line number to jump there.",
+			"Pick a format to convert, or paste .env.example to compare.",
+		},
+		FAQ: []faq{
+			{"Is my .env saved or sent?", "No. The text is never saved, not even in this browser, and never leaves this page. Close the tab and it is gone."},
+			{"Which value wins when a key is set twice?", "The last one, the same as most .env loaders."},
+		},
+	},
+	"qr-code": {
+		About: []string{
+			"Type a link or any text and the QR code appears as you type. Switch to Wi-Fi to make a code that joins a network when a phone scans it.",
+			"Pick the error correction level and the colors, then download a PNG at the size you need, or an SVG that stays sharp at any size.",
+		},
+		Steps: []string{
+			"Type the link or text, or pick Wi-Fi and fill in the network.",
+			"Pick the error correction level and colors.",
+			"Download PNG or SVG.",
+		},
+		FAQ: []faq{
+			{"Is my Wi-Fi password saved or sent?", "No. It is never saved, not even in this browser, and never leaves this page. The code is drawn on your device."},
+			{"Do these codes expire?", "No. The text is inside the code itself; there is no link through our site that could stop working."},
+		},
+	},
+	"image": {
+		About: []string{
+			"Open or drop an image and save it as WebP, JPEG or PNG. Set the quality and a new width, and see the new size before you download.",
+			"The image is drawn again on a canvas, so saved copies carry no EXIF data: camera details and GPS location are left out.",
+		},
+		Steps: []string{
+			"Open or drop an image.",
+			"Pick the format, quality and width.",
+			"Download it, or copy it as a data URI.",
+		},
+		FAQ: []faq{
+			{"Is my image uploaded?", "No. It is read and converted in this tab only. Nothing is sent to our server."},
+			{"Which format is smallest?", "WebP is usually smallest for photos and screenshots. PNG keeps every pixel but is often the largest."},
+		},
+	},
+	"json-code": {
+		About: []string{
+			"Paste JSON, such as an API response, and get matching types in Go, Python, Rust, Java or C#. Nested objects become their own types.",
+			"Keys that are missing from some items, or null, become optional. Keys that are not valid names keep their JSON name with a tag.",
+		},
+		Steps: []string{
+			"Paste JSON or open a file.",
+			"Pick the language and name the top type.",
+			"Copy or download the code.",
+		},
+		FAQ: []faq{
+			{"Is my JSON sent anywhere?", private},
+			{"What if a list mixes types?", "Objects in a list are merged into one type. Other mixed values become a general type, such as any or object."},
+		},
+	},
+	"lines": {
+		About: []string{
+			"Paste a list and sort it A to Z, Z to A, by number or by length. Remove repeated lines, empty lines and extra spaces, or reverse the order.",
+			"The count shows how many lines you had, how many are left and how many were repeats.",
+		},
+		Steps: []string{
+			"Paste the lines.",
+			"Pick a sort and tick what to clean.",
+			"Copy the result.",
+		},
+		FAQ: []faq{
+			{"Is my text sent anywhere?", private},
+			{"Does Ignore case keep the first spelling?", "Yes. With Remove repeats and Ignore case, the first spelling of each line is kept."},
+		},
+	},
+	"fake-data": {
+		About: []string{
+			"Write one field per line, such as email or signed_up: date, and get realistic test rows as JSON, CSV, SQL inserts or JSON lines.",
+			"Use your own lists with plan: free|pro|team. The same fields give the same rows until you click New data, so tests stay repeatable.",
+		},
+		Steps: []string{
+			"List the fields, or click a type to add it.",
+			"Pick the format and the number of rows.",
+			"Copy or download the data.",
+		},
+		FAQ: []faq{
+			{"Are these real people?", "No. Names, emails and phone numbers are made up from small lists, and emails use example domains."},
+			{"Is anything sent to a server?", private},
+		},
+	},
+	"hidden-chars": {
+		About: []string{
+			"Paste text or code to find characters you cannot see: zero-width spaces, direction marks, odd spaces, control characters and look-alike letters.",
+			"Each one is listed with its code and line, and marked in the text. Pick which kinds to remove and copy the cleaned text.",
+		},
+		Steps: []string{
+			"Paste the text or code.",
+			"Read the list and click a line to jump there.",
+			"Pick what to fix and copy the cleaned text.",
+		},
+		FAQ: []faq{
+			{"Is my text sent anywhere?", private},
+			{"What is Trojan Source?", "Direction marks can reorder how code is shown, so it reads differently from how it runs. Remove them from source code."},
+		},
+	},
+	"contrast": {
+		About: []string{
+			"Enter a text color and a background to see the contrast ratio and whether it passes WCAG AA and AAA for body text, large text and icons.",
+			"When it fails, you get the closest text color that passes, with the same hue, ready to use or copy.",
+		},
+		Steps: []string{
+			"Enter or pick the text and background colors.",
+			"Read the ratio and the grades.",
+			"Use a suggested color if it fails.",
+		},
+		FAQ: []faq{
+			{"Which ratio do I need?", "WCAG AA asks for 4.5:1 for body text and 3:1 for large text and icons. AAA asks for 7:1 and 4.5:1."},
+			{"Do see-through colors work?", "Yes. A color with alpha is first blended onto the background, then checked."},
+		},
+	},
+	"bcrypt": {
+		About: []string{
+			"Make a bcrypt hash of a password with the cost you choose, or paste a hash and a password to check whether they match.",
+			"The version, cost and salt of a hash are shown, with a warning when the cost is too low. The hashing runs in the background so the page stays smooth.",
+		},
+		Steps: []string{
+			"Type a password, pick the cost and press Hash.",
+			"Or paste a hash and type a password to check it.",
+			"Copy the hash.",
+		},
+		FAQ: []faq{
+			{"Is my password saved or sent?", "No. Passwords are never saved, not even in this browser, and never leave this page. There is no share link."},
+			{"Why do two hashes of the same password differ?", "Each hash has its own random salt. Both still match the password."},
+			{"Why only 72 bytes?", "bcrypt reads at most 72 bytes of a password and ignores the rest."},
+		},
+	},
+	"user-agent": {
+		About: []string{
+			"Every browser, app and bot sends a User-Agent line with each request. This tool reads it and shows the browser and its version, the engine, the system, the device and any bot.",
+			"Paste many lines from a server log to count them by kind. When you open the page, your own browser is shown, with the extra details it shares as client hints.",
+		},
+		Steps: []string{
+			"Paste a User-Agent, or press Mine for your own.",
+			"Read the browser, system and device.",
+			"Paste a log column to count each kind.",
+		},
+		FAQ: []faq{
+			{"Why does it say Windows 10 or 11?", "Windows 11 browsers still send Windows NT 10.0. Your own browser's client hints, shown below the result, can tell them apart."},
+			{"Why is my Mac version wrong?", "Browsers freeze macOS at 10.15.7 and Android at 10 in this line for privacy. The real version is usually newer."},
+			{"Is anything sent?", "No. The text is read in your browser only."},
+		},
+	},
+	"keycode": {
+		About: []string{
+			"Press any key to see what a keyboard event reports: event.key (the character or name), event.code (the physical key), the old keyCode, the location such as left or right Shift, and the modifiers held.",
+			"A ready if-statement for your JavaScript is shown for each key, and the last few keys stay listed.",
+		},
+		Steps: []string{
+			"Click the keyboard box.",
+			"Press a key or a combination.",
+			"Copy the value or the if-statement you need.",
+		},
+		FAQ: []faq{
+			{"key or code: which should I use?", "Use event.key for what the key types, such as a or Enter. Use event.code for the key's place on the keyboard, such as KeyW for games."},
+			{"Is keyCode still OK?", "It still works but is deprecated. Prefer key or code in new code."},
+			{"Are my keys saved or sent?", "No. They stay on this page and are gone when you leave."},
+		},
+	},
+	"semver": {
+		About: []string{
+			"Semantic versions look like 1.4.2: major, minor and patch. A range such as ^1.4.0 in package.json says which versions an install may pick.",
+			"Type a range and paste versions to see which ones match, the highest match, and what the range means in plain comparators. It follows npm's rules, including for pre-releases.",
+		},
+		Steps: []string{
+			"Type a range such as ^1.4.0.",
+			"Paste versions, for example from npm view <package> versions.",
+			"Read the matches and the highest one.",
+		},
+		FAQ: []faq{
+			{"What is the difference between ^ and ~?", "^1.4.0 allows any 1.x from 1.4.0 up. ~1.4.0 allows only 1.4.x. Below 1.0.0, ^ is stricter: ^0.4.0 means 0.4.x."},
+			{"Why does 2.0.0-rc.1 not match ^1.0.0?", "Pre-releases only match when the range names a pre-release of the same version, so installs don't pick them by surprise."},
+		},
+	},
+	"markdown-table": {
+		About: []string{
+			"Paste CSV, cells copied from Excel or Google Sheets, or a JSON list of objects, and get a Markdown table with lined-up columns, ready for a README, an issue or docs.",
+			"Numbers are right-aligned on their own, or pick an alignment. Paste an existing Markdown table to tidy it, or copy any table back as CSV.",
+		},
+		Steps: []string{
+			"Paste the data.",
+			"Pick an alignment if you want one.",
+			"Copy the Markdown.",
+		},
+		FAQ: []faq{
+			{"Does it work with Excel?", "Yes. Copy the cells and paste them here. Excel and Sheets copy cells with tabs between them, which works like CSV."},
+			{"What happens to | in a cell?", "It is written as \\| so the table stays intact. Line breaks become <br>."},
+		},
+	},
+	"css-units": {
+		About: []string{
+			"Convert a CSS length between px, rem, em, %, pt, vw, vh and print units, using your own root font size, parent font size and screen size.",
+			"The fluid size part builds a clamp() value that grows smoothly from one size on a small screen to another on a wide screen, and shows the size at common widths.",
+		},
+		Steps: []string{
+			"Type a length such as 24px or 1.5rem.",
+			"Adjust the root size and the screen if yours differ.",
+			"For fluid sizes, set the smallest and largest size and the two widths, then copy the clamp().",
+		},
+		FAQ: []faq{
+			{"What is the difference between rem and em?", "rem is relative to the root font size of the page (usually 16px). em is relative to the parent's font size, so it compounds when nested."},
+			{"Why rem + vw in clamp()?", "Using only vw stops text from growing when people zoom. Adding a rem part keeps browser zoom working."},
+		},
+	},
+	"hex": {
+		About: []string{
+			"See the bytes behind text or any file as a hex dump: the offset, sixteen bytes in hex, and the printable characters. Text is read as UTF-8, so you can see how characters such as ✓ are stored.",
+			"Copy the bytes as plain hex, \\x escapes, a C array or Base64, or switch direction to turn hex back into text.",
+		},
+		Steps: []string{
+			"Type text, or open or drop a file.",
+			"Read the dump.",
+			"Copy the bytes in the form you need.",
+		},
+		FAQ: []faq{
+			{"Is my file uploaded?", "No. It is read in your browser and never leaves this page."},
+			{"What hex can I paste?", "Pairs of 0–9 and a–f, with or without spaces, commas, 0x, \\x or C array braces."},
+		},
+	},
+	"http-status": {
+		About: []string{
+			"Every HTTP response starts with a three-digit status code. The first digit gives the class: 1xx information, 2xx success, 3xx redirect, 4xx a problem with the request, 5xx a problem on the server.",
+			"Search by number, by class such as 4xx, or by words such as redirect or cache. Each code has a short note on when it is used, and codes that browsers and caches may store by default are marked.",
+		},
+		Steps: []string{
+			"Type a code, a class or a few words.",
+			"Read the matching codes, grouped by class.",
+			"Copy the code and its name.",
+		},
+		FAQ: []faq{
+			{"What is the difference between 401 and 403?", "401 means you are not signed in, or your credentials are wrong. 403 means the server knows who you are but you are not allowed."},
+			{"Should I use 301 or 308?", "Both mean moved for good. 308 keeps the method, so a POST stays a POST; 301 may turn it into a GET."},
+			{"Is my input sent anywhere?", private},
+		},
+	},
 }

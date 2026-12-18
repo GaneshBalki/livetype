@@ -3,7 +3,7 @@
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile, startLive } from './common.js';
 import { codeView, paint, codeHtml, highlight, langOf, LANGS } from './code.js';
-import { parseBytes, byteSizes, humanBytes, sshKeygen, certsFromText, certWarnings, jwtSign, jsonFormat, jsonParse, jsonText, jsonDiff, jsonPatch, jsonLines, jsonView, jsonRepair, errorSnippet, pathJoin, cronParse, cronNext, cronAs, CRON_DIALECTS, jsonToCsv, csvToJson, csvRows, b64encode, b64bytes, bytesB64, dataUri, b64notes, sniff, hexDump, bytesText, urlEncode, urlDecode, urlParts, urlLayers, urlWithParams, URL_STYLES, jwtDecode, jwtVerify, jwtWarnings, JWT_CLAIMS, parseTime, relative, timeFormats, timeFinds, timeAnnotate, zoneStamp, regexRun, regexExplain, regexPort, regexCode, regexPaste, packLink, unpackLink, CASES, convertCase, textStats, mdToHtml, HASHES, CHECKSUMS, hashBytes, hmacHex, keyBytes, hashHex, hexToB64, uuid7, uuidInfo, uuid5, UUID_NS, ulid, uuidToUlid, ulidToUuid, parseRequest, redactReq, CURL_LANGS, sqlFormat, sqlCheck, SQL_DIALECTS, openTool, password, passwordStrength, passphrase, passphraseStrength, pin, pinStrength, PW_SETS, contrast, colorRead, colorInfo, colorShades, blend, jsonToTs, baseParse, baseFormat, intBits, floatBits, floatFromBits, FLOATS, tzValid, tzFind, tzOption, tzCity, tzName, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, tzSearchNames, TZ_ALSO, tzNextChange, tzBest, gcalUrl, outlookUrl, icsEvent } from './toolcore.js';
+import { parseBytes, byteSizes, humanBytes, sshKeygen, certsFromText, certWarnings, jwtSign, jsonFormat, jsonParse, jsonText, jsonDiff, jsonPatch, jsonLines, jsonView, jsonRepair, errorSnippet, pathJoin, cronParse, cronNext, cronAs, CRON_DIALECTS, jsonToCsv, csvToJson, csvRows, b64encode, b64bytes, bytesB64, dataUri, b64notes, sniff, hexDump, bytesText, urlEncode, urlDecode, urlParts, urlLayers, urlWithParams, URL_STYLES, jwtDecode, jwtVerify, jwtWarnings, JWT_CLAIMS, parseTime, relative, timeFormats, timeFinds, timeAnnotate, zoneStamp, regexRun, regexExplain, regexPort, regexCode, regexPaste, packLink, unpackLink, CASES, convertCase, textStats, mdToHtml, HASHES, CHECKSUMS, hashBytes, hmacHex, keyBytes, hashHex, hexToB64, uuid7, uuidInfo, uuid5, UUID_NS, ulid, uuidToUlid, ulidToUuid, parseRequest, redactReq, CURL_LANGS, sqlFormat, sqlCheck, SQL_DIALECTS, openTool, password, passwordStrength, passphrase, passphraseStrength, pin, pinStrength, PW_SETS, contrast, colorRead, colorInfo, colorShades, blend, jsonToTs, baseParse, baseFormat, intBits, floatBits, floatFromBits, FLOATS, tzValid, tzFind, tzOption, tzCity, tzName, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, tzSearchNames, TZ_ALSO, tzNextChange, tzBest, gcalUrl, outlookUrl, icsEvent, yamlParse, yamlDump, subnetInfo, subnetSplit, chmodParse, chmodInfo, htmlEncode, htmlEntityCount, HTML_COMMON, ESCAPES, unescapeString, HTTP_CLASS, httpFind, jsonPath, jsonSchemaCheck, jsonSchemaInfer, composeCheck, envParse, envAs, tomlParse, tomlDump, xmlParse, xmlFormat, xmlToJson, logAnalyze, qrEncode, qrSvg, wifiQr, bcryptHash, bcryptInfo, bcryptVerify, CODE_LANGS, jsonToCode, LINE_SORTS, linesRun, FAKE_TYPES, fakeSpec, fakeRows, fakeAs, HIDDEN_KINDS, hiddenScan, hiddenParts, hiddenClean, contrastFix, hex6, uaParse, uaLine, svParse, svText, svCompare, svRange, svSatisfies, svExplain, mdTable, mdRows, csvFromRows, cssLen, cssAll, cssClamp, HEX_FORMATS, hexAs, hexParse } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -218,6 +218,17 @@ function emptyNote(msg) {
 // toJson: a button that opens get()'s text in the JSON Formatter (a hand-off through sessionStorage).
 const toJson = (get) => button('Open in JSON Formatter', () => { const t = get(); if (t) openTool('json', { text: t }); else toast('Nothing to open yet.'); });
 
+// goLine: put the cursor on a line of a text box and scroll it into view.
+function goLine(t, n) {
+  const lines = t.value.split('\n'); const at = lines.slice(0, n - 1).reduce((a, l) => a + l.length + 1, 0);
+  t.focus(); t.setSelectionRange(at, at + (lines[n - 1]?.length || 0));
+  const lh = parseFloat(getComputedStyle(t).lineHeight) || 20; t.scrollTop = Math.max(0, (n - 3) * lh);
+}
+// issues: problems as notes; "Line n" jumps there in the text box.
+function issues(list, input) {
+  return list.map((p) => h('p', `tl-note tl-after tl-${p.level === 'error' ? 'bad' : p.level === 'warn' ? 'warn' : 'info'}`, p.line ? button(`Line ${p.line}`, () => goLine(input, p.line), 'ghost sm tl-lineno') : null, ' ' + p.msg));
+}
+
 // out: a read-only result area. JSON gets colours; errors are shown in red.
 function out(lang) {
   const wrap = h('div', 'tl-out');
@@ -299,6 +310,10 @@ function offPage(file, fn, limit = 0, slow = null) {
 // A pattern like (a+)+$ can run for minutes, so the regex worker gets 1 second.
 const regexAsync = offPage('./regexworker.js', regexRun, 1000, { error: 'Stopped after 1 second. This pattern takes too long on this text, usually because of nested repeats such as (a+)+ or (.*)*. Make the repeats more specific.' });
 const jsonAsync = offPage('./jsonworker.js', jsonView);
+// bcrypt: two workers, so hashing and checking don't end each other's job.
+const bcryptRun = (op, pass, x) => (op === 'hash' ? bcryptHash(pass, x) : bcryptVerify(pass, x));
+const bcryptMake = offPage('./bcryptworker.js', bcryptRun);
+const bcryptCheck = offPage('./bcryptworker.js', bcryptRun);
 
 // ---- JSON tree ----
 // jsonTree: a collapsible ARIA tree of a parsed value. Children are built when opened, 500 at a time, so big
@@ -388,7 +403,7 @@ function jsonTree(value, onPick, openAll = false) {
 // ---- saved state (per tab) ----
 // Tokens, hash input and Base64 text often hold secrets (and a certificate box may get a private key
 // pasted by mistake): keep only their settings, never the text.
-const keep = (s) => { if (!['jwt', 'hash', 'base64', 'certificate'].includes(id)) return s; const { text, ...rest } = s; return rest; };
+const keep = (s) => { if (!['jwt', 'hash', 'base64', 'certificate', 'env', 'bcrypt'].includes(id)) return s; const { text, ...rest } = s; return rest; };
 const saved = (() => { try { return keep(JSON.parse(sessionStorage.getItem(KEY)) || {}); } catch { return {}; } })();
 const save = (s) => { try { sessionStorage.setItem(KEY, JSON.stringify(keep(s))); } catch { /* full or blocked */ } };
 const debounce = (fn, ms = 150) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
@@ -398,6 +413,14 @@ const shareBtn = (lang, get) => {
   b.title = 'Start a live session with this and share the link';
   return b;
 };
+
+// fieldIn: a one-line labelled text field for a bar. Returns [input, label].
+function fieldIn(label, value, cls = '') {
+  const i = h('input', `tl-field tl-mono ${cls}`);
+  Object.assign(i, { type: 'text', value, spellcheck: false });
+  i.setAttribute('aria-label', label); i.setAttribute('autocomplete', 'off');
+  return [i, h('label', 'tl-field-wrap', h('span', 'tl-box-title', label), i)];
+}
 
 // ---- the tools ----
 const TOOLS = {
@@ -2180,6 +2203,1005 @@ const TOOLS = {
     run();
   },
 
+  yaml() {
+    const s = { text: '', mode: 'yaml', indent: '2', ...saved };
+    const input = area('', 14); input.value = s.text;
+    const oj = out('json'), oy = out('yaml');
+    const cur = () => (s.mode === 'yaml' ? oj : oy);
+    const slot = h('div', 'tl-stack'), notes = h('div');
+    const stat = h('span', 'muted small tl-stat');
+    const inBox = box('', input), outBox = box('', slot, stat, copyBtn(() => cur().text),
+      button('Download', () => { const t = cur().text; if (!t) return toast('Nothing to download yet.'); const j = s.mode === 'yaml'; saveFile(new Blob([t], { type: j ? 'application/json' : 'application/yaml' }), j ? 'data.json' : 'data.yaml'); }));
+    const bad = (msg) => { stat.textContent = 'Invalid'; stat.className = 'small tl-stat bad'; return cur().error(msg); };
+    const run = () => {
+      s.text = input.value; save(s);
+      const toJ = s.mode === 'yaml';
+      inBox.querySelector('.tl-box-title').textContent = toJ ? 'YAML' : 'JSON';
+      outBox.querySelector('.tl-box-title').textContent = toJ ? 'JSON' : 'YAML';
+      input.placeholder = toJ ? 'Paste YAML, such as docker-compose.yml or a Kubernetes file; or open or drop a file' : 'Paste JSON; or open or drop a file';
+      input.setAttribute('aria-label', input.placeholder);
+      slot.replaceChildren(cur().el); notes.replaceChildren();
+      stat.textContent = ''; stat.className = 'muted small tl-stat';
+      if (!s.text.trim()) return cur().empty(toJ ? 'JSON appears here.' : 'YAML appears here.');
+      const n = Number(s.indent);
+      if (!toJ) {
+        const r = jsonParse(s.text);
+        if (r.error) return bad(r.line ? `Line ${r.line}, column ${r.col}: ${r.error}` : r.error);
+        stat.textContent = 'Valid JSON';
+        return cur().set(yamlDump(r.value, n));
+      }
+      const r = yamlParse(s.text);
+      if (r.error) return bad(`Line ${r.line}: ${r.error}`);
+      stat.textContent = r.docs > 1 ? `${r.docs} documents, shown as a list` : 'Valid YAML';
+      cur().set(jsonText(r.value, n));
+      for (const w of r.warnings) notes.append(h('p', 'tl-note tl-after tl-warn', `Line ${w.line}: ${w.msg}`));
+    };
+    const modeSeg = seg([['yaml', 'YAML → JSON'], ['json', 'JSON → YAML']], s.mode, (v) => { s.mode = v; run(); }, 'Direction');
+    input.addEventListener('input', debounce(run, 200));
+    const open = fileBtn(inBox, async (f) => {
+      if (f.size > 20 * 2 ** 20) return toast('That file is over 20 MB. Open a smaller file.');
+      input.value = await f.text(); run();
+    });
+    root.append(
+      bar(modeSeg, seg([['2', '2 spaces'], ['4', '4 spaces']], s.indent, (v) => { s.indent = v; run(); }, 'Indent'), grow(),
+        example(() => { input.value = s.mode === 'yaml' ? EXAMPLE_YAML : jsonFormat(EXAMPLE_ROWS).out; run(); }), open,
+        button('⇄ Swap', () => { if (!cur().text) return; input.value = cur().text; modeSeg.children[s.mode === 'yaml' ? 1 : 0].click(); }),
+        button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, outBox), notes,
+    );
+    run();
+  },
+
+  subnet() {
+    const s = { text: '', to: 0, ...saved };
+    const input = h('input', 'tl-field tl-mono'); input.value = s.text; input.spellcheck = false;
+    input.placeholder = 'e.g. 192.168.1.10/24, 10.0.0.0 255.255.255.0 or 2001:db8::/48';
+    input.setAttribute('aria-label', 'IP address and prefix');
+    const res = h('div');
+    const run = () => {
+      s.text = input.value; save(s);
+      const t = s.text.trim();
+      if (!t) return res.replaceChildren(emptyNote('Type an address with a prefix, such as 192.168.1.10/24. The network, mask and host range appear here.'));
+      const r = subnetInfo(t);
+      if (r.error) return res.replaceChildren(h('p', 'tl-note tl-warn', r.error));
+      // The address in bits, network part bold, so the prefix can be seen.
+      const bits = h('code', 'sn-bits', h('b', '', r.bits.slice(0, r.p)), r.bits.slice(r.p));
+      const max = Math.min(r.p + 16, r.v === 4 ? 32 : 128), to = s.to > r.p && s.to <= max ? s.to : Math.min(r.p + 1, max);
+      const list = out();
+      const sel = h('select');
+      for (let p = r.p + 1; p <= max; p++) sel.append(new Option('/' + p, p));
+      sel.value = to;
+      const split = () => {
+        s.to = +sel.value; save(s);
+        const x = subnetSplit(r, s.to);
+        const more = BigInt(x.count) > BigInt(x.list.length) ? `\n… ${x.list.length} of ${x.count.toLocaleString('en-US')} shown` : '';
+        list.set(x.list.map(([c, range]) => c.padEnd(r.v === 4 ? 19 : 44) + range).join('\n') + more);
+      };
+      sel.addEventListener('change', split);
+      res.replaceChildren(
+        box(r.v === 4 ? 'IPv4 network' : 'IPv6 network', rows(r.rows)),
+        box(`Bits: ${r.p} network, ${(r.v === 4 ? 32 : 128) - r.p} host`, h('div', 'tl-pad', bits)),
+        r.p < (r.v === 4 ? 32 : 128) ? fold('Split into smaller networks', list.el, h('label', 'opt', 'Size ', sel), copyBtn(() => list.text)) : '',
+      );
+      if (r.p < (r.v === 4 ? 32 : 128)) split();
+    };
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(grow(), example(() => { input.value = '192.168.1.10/26'; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      box('Address', h('div', 'tl-pad', input)), res,
+    );
+    run();
+  },
+
+  chmod() {
+    const s = { text: '', ...saved };
+    const input = h('input', 'tl-field tl-mono'); input.value = s.text; input.spellcheck = false;
+    input.placeholder = 'e.g. 755, 0644 or -rwxr-xr-x';
+    input.setAttribute('aria-label', 'Permissions');
+    const who = ['Owner', 'Group', 'Others'], bitsOf = [4, 2, 1];
+    const boxes = who.map((_, k) => bitsOf.map((b) => {
+      const i = h('input'); i.type = 'checkbox'; i.setAttribute('aria-label', `${who[k]} ${['read', 'write', 'run'][bitsOf.indexOf(b)]}`);
+      i.addEventListener('change', fromBoxes); return i;
+    }));
+    const special = [['setuid', 0o4000], ['setgid', 0o2000], ['sticky', 0o1000]].map(([t, v]) => {
+      const i = h('input'); i.type = 'checkbox'; i.value = v; i.addEventListener('change', fromBoxes);
+      return [h('label', 'check', i, ' ' + t), i];
+    });
+    const grid = h('table', 'tl-grid cm-grid',
+      h('thead', '', h('tr', '', h('th', ''), ...['Read', 'Write', 'Run'].map((t) => h('th', '', t)))),
+      h('tbody', '', ...who.map((w, k) => h('tr', '', h('th', '', w), ...boxes[k].map((i) => h('td', '', i))))));
+    const res = h('div'), resBox = box('Result', res);
+    function fromBoxes() {
+      let m = 0;
+      boxes.forEach((row, k) => row.forEach((i, b) => { if (i.checked) m |= bitsOf[b] << (6 - 3 * k); }));
+      for (const [, i] of special) if (i.checked) m |= +i.value;
+      input.value = chmodInfo(m).octal; show(m);
+    }
+    const show = (m) => {
+      s.text = input.value; save(s);
+      boxes.forEach((row, k) => row.forEach((i, b) => { i.checked = !!(m & (bitsOf[b] << (6 - 3 * k))); }));
+      for (const [, i] of special) i.checked = !!(m & +i.value);
+      const c = chmodInfo(m);
+      res.replaceChildren(h('p', 'tl-note tl-pad', c.words), ...c.warnings.map((w) => h('p', 'tl-note tl-pad tl-warn', w)),
+        rows([['Octal', c.octal], ['ls shows', '-' + c.symbolic], ['Command', `chmod ${c.octal} file`], ['Symbolic', `chmod ${c.ugo} file`]]));
+    };
+    const run = () => {
+      const t = input.value.trim();
+      if (!t) { s.text = ''; save(s); show(0); return res.replaceChildren(emptyNote('Type a mode such as 755 or rwxr-xr-x, or tick the boxes.')); }
+      const m = chmodParse(t);
+      if (m === null) { s.text = input.value; save(s); return res.replaceChildren(h('p', 'tl-note tl-warn', 'Type three or four octal digits, such as 644 or 2755, or nine letters such as rw-r--r--.')); }
+      show(m);
+    };
+    input.addEventListener('input', debounce(run));
+    const preset = (m, tip) => { const b = button(m, () => { input.value = m; run(); }); b.title = tip; return b; };
+    root.append(
+      bar(preset('644', 'Files: owner writes, everyone reads'), preset('755', 'Programs and folders'), preset('600', 'Private files, such as keys'), preset('700', 'Private folders and scripts'),
+        preset('400', 'Read only, such as an SSH key'), preset('775', 'Shared team folder'), grow(),
+        example(() => { input.value = '-rwsr-xr-x'; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('Permissions', h('div', '', h('div', 'tl-pad', input), grid, h('div', 'tl-pad cm-special', ...special.map(([l]) => l)))), resBox),
+    );
+    run();
+  },
+
+  'html-entities'() {
+    const s = { text: '', mode: 'encode', all: false, ...saved };
+    const input = area('', 12); input.value = s.text;
+    const o = out(), stat = h('span', 'muted small tl-stat');
+    const ta = document.createElement('textarea'); // its innerHTML decodes entities but never builds tags or runs code
+    const decode = (t) => { ta.innerHTML = t; return ta.value; };
+    const allChk = check('Also encode non-ASCII', s.all, (v) => { s.all = v; run(); });
+    allChk.title = 'Writes é, ✓ and emoji as &#x…; too, for old systems that only take ASCII';
+    const inBox = box('', input), outBox = box('', o.el, stat, copyBtn(() => o.text));
+    const run = () => {
+      s.text = input.value; save(s);
+      const enc = s.mode === 'encode';
+      inBox.querySelector('.tl-box-title').textContent = enc ? 'Text' : 'HTML with entities';
+      outBox.querySelector('.tl-box-title').textContent = enc ? 'Encoded' : 'Decoded';
+      input.placeholder = enc ? 'Paste text or HTML to make safe to show on a page' : 'Paste text with entities such as &lt;b&gt; or &#169;';
+      input.setAttribute('aria-label', input.placeholder);
+      allChk.hidden = !enc; stat.textContent = '';
+      if (!s.text) return o.empty(enc ? 'Encoded text appears here.' : 'Decoded text appears here.');
+      const r = enc ? htmlEncode(s.text, s.all) : decode(s.text);
+      const n = htmlEntityCount(enc ? r : s.text);
+      stat.textContent = `${n.toLocaleString()} entit${n === 1 ? 'y' : 'ies'}`;
+      o.set(r);
+    };
+    const modeSeg = seg([['encode', 'Encode'], ['decode', 'Decode']], s.mode, (v) => { s.mode = v; run(); }, 'Direction');
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(modeSeg, allChk, grow(),
+        example(() => { input.value = s.mode === 'encode' ? '<a href="/?q=fish & chips">Café "menu" — 5 €</a>' : '&lt;p&gt;Fish &amp; chips &mdash; &euro;5 &#169; 2026&lt;/p&gt;'; run(); }),
+        button('⇄ Swap', () => { if (!o.text) return; input.value = o.text; modeSeg.children[s.mode === 'encode' ? 1 : 0].click(); }),
+        button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, outBox),
+      fold('Common entities', rows(HTML_COMMON.map(([e, c, name]) => [`${c.trim() ? c + '  ' : ''}${name}`, e]))),
+    );
+    run();
+  },
+
+  escape() {
+    const s = { text: '', mode: 'escape', kind: 'json', ...saved };
+    const input = area('', 10); input.value = s.text;
+    const o = out(), res = h('div', 'tl-stack'), cp = copyBtn(() => o.text);
+    const inBox = box('Input', input), outBox = box('', res, cp);
+    const kinds = seg(Object.keys(ESCAPES).map((k) => [k, { json: 'JSON', template: 'JS template', sql: 'SQL', shell: 'Shell', regex: 'Regex', csv: 'CSV' }[k]]), s.kind, (v) => { s.kind = v; run(); }, 'Format');
+    const run = () => {
+      s.text = input.value; save(s);
+      const esc = s.mode === 'escape';
+      kinds.hidden = esc; cp.hidden = esc;
+      outBox.querySelector('.tl-box-title').textContent = esc ? 'Escaped' : 'Unescaped';
+      input.placeholder = esc ? 'Type or paste text to put inside a string' : 'Paste an escaped string, such as "line\\nnext"';
+      input.setAttribute('aria-label', input.placeholder);
+      if (esc) return res.replaceChildren(s.text ? rows(Object.values(ESCAPES).map(([label, fn]) => [label, fn(s.text)])) : emptyNote('Every escaped form appears here: JSON, SQL, shell, regex and more.'));
+      res.replaceChildren(o.el);
+      if (!s.text) return o.empty('The plain text appears here.');
+      const r = unescapeString(s.text, s.kind);
+      if (r.error) o.error(r.error); else o.set(r.out);
+    };
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(seg([['escape', 'Escape'], ['unescape', 'Unescape']], s.mode, (v) => { s.mode = v; run(); }, 'Direction'), kinds, grow(),
+        example(() => { input.value = s.mode === 'escape' ? 'It\'s "done"\tC:\\temp\\new ${name}' : '"It\'s \\"done\\"\\tC:\\\\temp\\\\new \\u00e9"'; run(); }),
+        button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, outBox),
+    );
+    run();
+  },
+
+  'http-status'() {
+    const s = { text: '', ...saved };
+    const input = h('input', 'tl-field'); input.value = s.text; input.type = 'search';
+    input.placeholder = 'Search a code or words, such as 429, 4xx or redirect';
+    input.setAttribute('aria-label', 'Search status codes');
+    const res = h('div');
+    const run = () => {
+      s.text = input.value; save(s);
+      const found = httpFind(s.text);
+      if (!found.length) return res.replaceChildren(h('p', 'tl-note', 'No status code matches. Try a number such as 404, or a word such as cache.'));
+      res.replaceChildren(...Object.entries(HTTP_CLASS).map(([k, name]) => {
+        const list = found.filter(([c]) => String(c)[0] === k);
+        return list.length ? box(`${k}xx ${name}`, rows(list.map(([c, n, d, cache]) => [String(c), `${c} ${n}`, d + (cache ? ' Cacheable by default.' : '')]))) : '';
+      }));
+    };
+    input.addEventListener('input', debounce(run, 100));
+    root.append(
+      bar(grow(), example(() => { input.value = '429'; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      box('Search', h('div', 'tl-pad', input)), res,
+    );
+    run();
+  },
+
+  jsonpath() {
+    const s = { text: '', query: '', show: 'values', ...saved };
+    const input = area('Paste JSON here, or open or drop a file', 14); input.value = s.text;
+    const query = h('input', 'tl-query');
+    Object.assign(query, { type: 'text', value: s.query, spellcheck: false, placeholder: 'A path, like $.store.books[?(@.price < 40)].title' });
+    query.setAttribute('aria-label', 'JSONPath');
+    const o = out('json'), stat = h('span', 'muted small tl-stat');
+    const inBox = box('JSON', input), outBox = box('Matches', o.el, stat, copyBtn(() => o.text));
+    const tell = (t, cls = 'muted') => { stat.textContent = t; stat.className = `small tl-stat ${cls}`; };
+    const run = () => {
+      s.text = input.value; s.query = query.value; save(s); tell('');
+      if (!s.text.trim()) return o.empty('Matches appear here.');
+      const r = jsonParse(s.text);
+      if (r.error) { tell('Invalid JSON', 'bad'); return o.error(r.line ? `JSON line ${r.line}, column ${r.col}: ${r.error}` : r.error); }
+      if (!s.query.trim()) return o.empty('Type a path above, like $..title');
+      const q = jsonPath(r.value, s.query);
+      if (q.error) { tell('Check the path', 'bad'); return o.error(q.error); }
+      tell(`${q.matches.length} match${q.matches.length === 1 ? '' : 'es'}`, q.matches.length ? 'good' : 'muted');
+      if (s.show === 'paths') o.set(q.matches.map((m) => m.path).join('\n'), true); else o.set(jsonText(q.matches.map((m) => m.value), 2));
+    };
+    const syntax = [['The whole document', '$'], ['A key', '$.store.name'], ['A key with spaces', "$['opening hours']"], ['An item; -1 is the last', '$.store.books[0]'],
+      ['Every item or key', '$.store.books[*]'], ['A key at any depth', '$..price'], ['A range of items', '$.store.books[0:2]'], ['Several items', '$.store.books[0,2]'],
+      ['Items that pass a test', '$.store.books[?(@.price < 40)]'], ['Items that have a key', '$.store.books[?(@.isbn)]'], ['Two tests', '$.store.books[?(@.price < 40 && @.ebook)]'],
+      ['Match a regex', '$.store.books[?(@.author =~ /^m/i)]'], ['How many items', '$.store.books.length']];
+    const tryRow = ([label, q]) => { const b = button(q, () => { query.value = q; run(); query.focus(); }, 'ghost sm tl-code'); return h('div', 'tl-row', h('span', 'tl-row-label', label), h('span', 'tl-row-val', b)); };
+    input.addEventListener('input', debounce(run, 200));
+    query.addEventListener('input', debounce(run, 150));
+    const open = fileBtn(inBox, async (f) => { if (f.size > 20 * 2 ** 20) return toast('That file is over 20 MB. Open a smaller file.'); input.value = await f.text(); run(); });
+    root.append(
+      bar(seg([['values', 'Values'], ['paths', 'Paths']], s.show, (v) => { s.show = v; run(); }, 'Show'), grow(),
+        example(() => { input.value = jsonText(EXAMPLE_STORE, 2); query.value = '$.store.books[?(@.price < 40)].title'; run(); }), open,
+        button('Clear', () => { input.value = ''; query.value = ''; run(); input.focus(); })),
+      query, h('div', 'tl-two', inBox, outBox), fold('Syntax', h('div', 'tl-rows', ...syntax.map(tryRow))),
+    );
+    run();
+  },
+
+  'json-schema'() {
+    const s = { schema: '', text: '', ...saved };
+    const sIn = area('Paste a JSON Schema', 14), dIn = area('Paste the JSON to check', 14);
+    sIn.value = s.schema; dIn.value = s.text;
+    const res = h('div'), stat = h('span', 'muted small tl-stat');
+    const tell = (t, cls = 'muted') => { stat.textContent = t; stat.className = `small tl-stat ${cls}`; };
+    const run = () => {
+      s.schema = sIn.value; s.text = dIn.value; save(s); tell('');
+      if (!s.schema.trim() || !s.text.trim()) return res.replaceChildren(emptyNote(s.text.trim() ? 'Paste a schema, or press Schema from data.' : 'Paste a schema and the JSON to check.'));
+      const a = jsonParse(s.schema), b = jsonParse(s.text);
+      const bad = (msg) => { tell('Invalid', 'bad'); res.replaceChildren(h('p', 'tl-err', msg)); };
+      if (a.error) return bad(`Schema line ${a.line}, column ${a.col}: ${a.error}`);
+      if (b.error) return bad(`JSON line ${b.line}, column ${b.col}: ${b.error}`);
+      const r = jsonSchemaCheck(a.value, b.value), notes = [];
+      if (r.skipped.length) notes.push(h('p', 'tl-note tl-after tl-warn', `Not checked: ${r.skipped.join(', ')}. Only refs inside this schema (#/…) are followed; the page never downloads other schemas.`));
+      if (r.unknown.length) notes.push(h('p', 'tl-note tl-after tl-warn', `Ignored, not a keyword: ${r.unknown.join(', ')}. Check the spelling.`));
+      if (!r.errors.length) { tell('Valid', 'good'); return res.replaceChildren(h('p', 'tl-note tl-after tl-ok', '✓ The JSON matches the schema.'), ...notes); }
+      tell(`${r.errors.length} problem${pl(r.errors.length)}`, 'bad');
+      res.replaceChildren(h('div', 'tl-rows', ...r.errors.slice(0, 300).map((e) => h('div', 'tl-row', h('code', 'tl-row-label', e.path), h('span', 'tl-row-val', e.msg)))), ...notes);
+    };
+    for (const t of [sIn, dIn]) t.addEventListener('input', debounce(run, 250));
+    root.append(
+      bar(button('Schema from data', () => {
+        const b = jsonParse(dIn.value);
+        if (!dIn.value.trim() || b.error) return toast('Paste valid JSON on the right first.');
+        sIn.value = jsonText(jsonSchemaInfer(b.value), 2); run();
+      }), grow(),
+      example(() => { sIn.value = jsonText(EXAMPLE_SCHEMA, 2); dIn.value = jsonText(EXAMPLE_USER, 2); run(); }),
+      button('Clear', () => { sIn.value = ''; dIn.value = ''; run(); sIn.focus(); })),
+      h('div', 'tl-two', box('Schema', sIn), box('JSON', dIn)), box('Result', res, stat),
+    );
+    run();
+  },
+
+  'docker-compose'() {
+    const s = { text: '', ...saved };
+    const input = area('Paste docker-compose.yml or compose.yaml; or open or drop a file', 18); input.value = s.text;
+    const res = h('div'), stat = h('span', 'muted small tl-stat');
+    const inBox = box('compose.yaml', input);
+    const tell = (t, cls = 'muted') => { stat.textContent = t; stat.className = `small tl-stat ${cls}`; };
+    const run = () => {
+      s.text = input.value; save(s); tell('');
+      if (!s.text.trim()) return res.replaceChildren(emptyNote('Mistakes, and a summary of each service, appear here.'));
+      const r = composeCheck(s.text);
+      if (r.error) { tell('Invalid YAML', 'bad'); return res.replaceChildren(...issues([{ level: 'error', line: r.line, msg: r.error }], input)); }
+      const errs = r.problems.filter((p) => p.level === 'error').length, warns = r.problems.length - errs;
+      tell(errs ? `${errs} error${pl(errs)}${warns ? `, ${warns} warning${pl(warns)}` : ''}` : warns ? `Valid, ${warns} warning${pl(warns)}` : 'Valid', errs ? 'bad' : 'good');
+      res.replaceChildren(...(r.problems.length ? issues(r.problems, input) : [h('p', 'tl-note tl-after tl-ok', '✓ No mistakes found.')]),
+        r.services.length ? rows(r.services.map((x) => [x.name, x.image, [x.ports.length ? 'ports ' + x.ports.join(', ') : '', x.deps.length ? 'starts after ' + x.deps.join(', ') : ''].filter(Boolean).join(' · ')])) : null);
+    };
+    input.addEventListener('input', debounce(run, 250));
+    const open = fileBtn(inBox, async (f) => { if (f.size > 2 ** 20) return toast('That file is over 1 MB. Open a compose file.'); input.value = await f.text(); run(); });
+    root.append(
+      bar(grow(), example(() => { input.value = EXAMPLE_COMPOSE; run(); }), open, button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, box('Check', res, stat)),
+    );
+    run();
+  },
+
+  env() {
+    // .env files hold secrets: the text is never saved (see keep), and nothing leaves the page.
+    const s = { view: 'check', show: false, ...saved };
+    const input = area('Paste a .env file; or open or drop one', 16); input.value = s.text || '';
+    const cmp = area('Paste .env.example to see which keys are missing', 6);
+    const o = out(), slot = h('div', 'tl-stack'), cmpRes = h('div'), stat = h('span', 'muted small tl-stat');
+    const inBox = box('.env', input, h('span', 'muted small', 'Never saved or sent'));
+    const run = () => {
+      save(s);
+      stat.textContent = '';
+      cmpRes.replaceChildren();
+      if (!input.value.trim()) return slot.replaceChildren(emptyNote('Mistakes and every variable appear here.'));
+      const r = envParse(input.value);
+      const last = new Map(r.vars.map((v) => [v.key, v.value]));
+      const errs = r.problems.filter((p) => p.level === 'error').length;
+      stat.textContent = `${last.size} variable${pl(last.size)}${errs ? ` · ${errs} error${pl(errs)}` : ''}`;
+      if (s.view === 'check') {
+        const mask = (v) => (s.show ? v : '•'.repeat(Math.min(v.length, 12)));
+        slot.replaceChildren(...issues(r.problems, input), h('div', 'tl-rows', ...[...last].map(([k, v]) => h('div', 'tl-row', h('span', 'tl-row-label', k),
+          h('span', 'tl-row-val', h('code', '', mask(v)), h('span', 'muted small', ` ${v.length} character${pl(v.length)}`)), button('Copy', () => copy(v), 'ghost sm tl-row-copy')))));
+      } else { slot.replaceChildren(o.el); o.set(envAs(r.vars, s.view)); }
+      if (cmp.value.trim()) {
+        const want = new Set(envParse(cmp.value).vars.map((v) => v.key));
+        const missing = [...want].filter((k) => !last.has(k)), extra = [...last.keys()].filter((k) => !want.has(k));
+        cmpRes.replaceChildren(
+          missing.length ? h('p', 'tl-note tl-after tl-bad', `Missing here: ${missing.join(', ')}`) : h('p', 'tl-note tl-after tl-ok', '✓ Every key in the example is set.'),
+          extra.length ? h('p', 'tl-note tl-after tl-warn', `Not in the example: ${extra.join(', ')}`) : null);
+      }
+    };
+    for (const t of [input, cmp]) t.addEventListener('input', debounce(run, 200));
+    const open = fileBtn(inBox, async (f) => { if (f.size > 2 ** 20) return toast('That file is over 1 MB. Open a .env file.'); input.value = await f.text(); run(); });
+    root.append(
+      bar(seg([['check', 'Check'], ['json', 'JSON'], ['yaml', 'YAML'], ['compose', 'Compose'], ['docker', 'docker run'], ['shell', 'Shell']], s.view, (v) => { s.view = v; run(); }, 'View'), grow(),
+        example(() => { input.value = EXAMPLE_ENV; run(); }), open, button('Clear', () => { input.value = ''; cmp.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, box('Result', slot, stat, check('Show values', s.show, (v) => { s.show = v; run(); }), copyBtn(() => (s.view === 'check' ? '' : o.text)))),
+      fold('Compare with .env.example', h('div', '', cmp, cmpRes)),
+    );
+    run();
+  },
+
+  toml() {
+    const s = { text: '', mode: 'toml', indent: '2', ...saved };
+    const input = area('', 14); input.value = s.text;
+    const oj = out('json'), ot = out('toml');
+    const cur = () => (s.mode === 'toml' ? oj : ot);
+    const slot = h('div', 'tl-stack'), notes = h('div'), stat = h('span', 'muted small tl-stat');
+    const inBox = box('', input), outBox = box('', slot, stat, copyBtn(() => cur().text),
+      button('Download', () => { const t = cur().text; if (!t) return toast('Nothing to download yet.'); const j = s.mode === 'toml'; saveFile(new Blob([t], { type: j ? 'application/json' : 'application/toml' }), j ? 'data.json' : 'config.toml'); }));
+    const bad = (msg, line) => { stat.textContent = 'Invalid'; stat.className = 'small tl-stat bad'; return cur().error(msg, line ? button(`Go to line ${line}`, () => goLine(input, line), 'ghost sm') : ''); };
+    const run = () => {
+      s.text = input.value; save(s);
+      const toJ = s.mode === 'toml';
+      inBox.querySelector('.tl-box-title').textContent = toJ ? 'TOML' : 'JSON';
+      outBox.querySelector('.tl-box-title').textContent = toJ ? 'JSON' : 'TOML';
+      input.placeholder = toJ ? 'Paste TOML, such as Cargo.toml or pyproject.toml; or open or drop a file' : 'Paste a JSON object; or open or drop a file';
+      input.setAttribute('aria-label', input.placeholder);
+      slot.replaceChildren(cur().el); notes.replaceChildren();
+      stat.textContent = ''; stat.className = 'muted small tl-stat';
+      if (!s.text.trim()) return cur().empty(toJ ? 'JSON appears here.' : 'TOML appears here.');
+      if (!toJ) {
+        const r = jsonParse(s.text);
+        if (r.error) return bad(r.line ? `Line ${r.line}, column ${r.col}: ${r.error}` : r.error, r.line);
+        try { cur().set(tomlDump(r.value)); stat.textContent = 'Valid JSON'; } catch (e) { bad(e.message); }
+        return;
+      }
+      const r = tomlParse(s.text);
+      if (r.error) return bad(`Line ${r.line}: ${r.error}`, r.line);
+      stat.textContent = 'Valid TOML';
+      cur().set(jsonText(r.value, Number(s.indent)));
+      for (const w of r.warnings) notes.append(h('p', 'tl-note tl-after tl-warn', `Line ${w.line}: ${w.msg}`));
+    };
+    const modeSeg = seg([['toml', 'TOML → JSON'], ['json', 'JSON → TOML']], s.mode, (v) => { s.mode = v; run(); }, 'Direction');
+    input.addEventListener('input', debounce(run, 200));
+    const open = fileBtn(inBox, async (f) => { if (f.size > 20 * 2 ** 20) return toast('That file is over 20 MB. Open a smaller file.'); input.value = await f.text(); run(); });
+    root.append(
+      bar(modeSeg, seg([['2', '2 spaces'], ['4', '4 spaces']], s.indent, (v) => { s.indent = v; run(); }, 'Indent'), grow(),
+        example(() => { input.value = s.mode === 'toml' ? EXAMPLE_TOML : jsonText(tomlParse(EXAMPLE_TOML).value, 2); run(); }), open,
+        button('⇄ Swap', () => { if (!cur().text) return; input.value = cur().text; modeSeg.children[s.mode === 'toml' ? 1 : 0].click(); }),
+        button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, outBox), notes,
+    );
+    run();
+  },
+
+  xml() {
+    const s = { text: '', mode: 'format', indent: '2', ...saved };
+    const input = area('Paste XML; or open or drop a file', 14); input.value = s.text;
+    const ox = out(), oj = out('json');
+    const cur = () => (s.mode === 'json' ? oj : ox);
+    const slot = h('div', 'tl-stack'), stat = h('span', 'muted small tl-stat');
+    const inBox = box('XML', input), outBox = box('', slot, stat, copyBtn(() => cur().text),
+      button('Download', () => { const t = cur().text; if (!t) return toast('Nothing to download yet.'); const j = s.mode === 'json'; saveFile(new Blob([t], { type: j ? 'application/json' : 'application/xml' }), j ? 'data.json' : 'data.xml'); }));
+    const run = () => {
+      s.text = input.value; save(s);
+      outBox.querySelector('.tl-box-title').textContent = { format: 'Formatted', min: 'Minified', json: 'JSON' }[s.mode];
+      slot.replaceChildren(cur().el);
+      stat.textContent = ''; stat.className = 'muted small tl-stat';
+      if (!s.text.trim()) return cur().empty('The result appears here.');
+      const r = xmlParse(s.text);
+      if (r.error) { stat.textContent = 'Invalid XML'; stat.className = 'small tl-stat bad'; return cur().error(`Line ${r.line}: ${r.error}`, button(`Go to line ${r.line}`, () => goLine(input, r.line), 'ghost sm')); }
+      stat.textContent = 'Valid XML'; stat.className = 'small tl-stat good';
+      if (s.mode === 'json') return oj.set(jsonText(xmlToJson(r.nodes), 2));
+      const t = s.mode === 'min' ? xmlFormat(r.nodes, '', true) : xmlFormat(r.nodes, s.indent === 'tab' ? '\t' : ' '.repeat(Number(s.indent)));
+      ox.set(t);
+      if (s.mode === 'min') stat.textContent = `Valid XML · ${size(s.text)} → ${size(t)}`;
+    };
+    input.addEventListener('input', debounce(run, 200));
+    const open = fileBtn(inBox, async (f) => { if (f.size > 20 * 2 ** 20) return toast('That file is over 20 MB. Open a smaller file.'); input.value = await f.text(); run(); });
+    root.append(
+      bar(seg([['format', 'Format'], ['min', 'Minify'], ['json', 'To JSON']], s.mode, (v) => { s.mode = v; run(); }, 'Output'),
+        seg([['2', '2 spaces'], ['4', '4 spaces'], ['tab', 'Tab']], s.indent, (v) => { s.indent = v; run(); }, 'Indent'), grow(),
+        example(() => { input.value = EXAMPLE_XML; run(); }), open, button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, outBox),
+    );
+    run();
+  },
+
+  log() {
+    const s = { text: '', level: 'all', find: '', ...saved };
+    const input = area('Paste log lines; or open or drop a log file', 14); input.value = s.text;
+    const find = h('input', 'tl-query lg-find');
+    Object.assign(find, { type: 'search', value: s.find, spellcheck: false, placeholder: 'Find in lines' });
+    find.setAttribute('aria-label', 'Find in lines');
+    const sum = h('div'), list = h('div', 'lg-list'), stat = h('span', 'muted small tl-stat'), shown = h('span', 'muted small tl-stat');
+    const inBox = box('Log', input);
+    const LV = [['all', 'All'], ['error', 'Errors'], ['warn', 'Warnings'], ['info', 'Info'], ['debug', 'Debug'], ['other', 'Other']];
+    const run = () => {
+      s.text = input.value; s.find = find.value; save(s);
+      if (!s.text.trim()) { sum.replaceChildren(emptyNote('Counts by level, the time span and repeated messages appear here.')); list.replaceChildren(); stat.textContent = ''; shown.textContent = ''; return; }
+      const r = logAnalyze(s.text);
+      stat.textContent = `${r.distinct} distinct message${pl(r.distinct)}`;
+      const tile = ([k, t]) => {
+        const b = h('button', `lg-count lg-${k}`, h('b', '', String(k === 'all' ? r.entries.length : r.counts[k])), h('span', '', t));
+        b.type = 'button'; b.setAttribute('aria-pressed', String(s.level === k));
+        b.addEventListener('click', () => { s.level = k; run(); });
+        return b;
+      };
+      sum.replaceChildren(h('div', 'lg-counts', ...LV.map(tile)),
+        rows([...(r.first ? [['From', r.first], ['To', r.last]] : []), ...r.top.map((g) => [`${g.count}×`, g.shape])]));
+      const f = s.find.trim().toLowerCase();
+      const hits = r.entries.filter((e) => (s.level === 'all' || e.level === s.level) && (!f || e.text.toLowerCase().includes(f)));
+      shown.textContent = hits.length > 500 ? `first 500 of ${hits.length}` : `${hits.length} shown`;
+      list.replaceChildren(...hits.slice(0, 500).map((e) => h('div', `lg-line lg-${e.level}`, h('span', 'lg-n', String(e.line)), h('span', 'lg-t', e.text))));
+      if (!hits.length) list.append(h('p', 'tl-note tl-after', 'No lines match.'));
+    };
+    input.addEventListener('input', debounce(run, 250));
+    find.addEventListener('input', debounce(run, 150));
+    const open = fileBtn(inBox, async (f) => { if (f.size > 20 * 2 ** 20) return toast('That file is over 20 MB. Paste the part you need.'); input.value = await f.text(); run(); });
+    root.append(
+      bar(grow(), example(() => { input.value = EXAMPLE_LOG; s.level = 'all'; run(); }), open, button('Clear', () => { input.value = ''; find.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, box('Summary', sum, stat)), box('Lines', h('div', '', find, list), shown),
+    );
+    run();
+  },
+
+  'qr-code'() {
+    // The Wi-Fi password is never saved; everything else is ordinary settings.
+    const s = { mode: 'text', text: '', ssid: '', auth: 'WPA', hidden: false, ecc: 'M', dark: '#000000', light: '#ffffff', px: '1024', ...saved };
+    const input = area('Type a link or any text', 5); input.value = s.text;
+    const ssid = h('input', 'tl-field'), pass = h('input', 'tl-field tl-mono');
+    Object.assign(ssid, { type: 'text', value: s.ssid, placeholder: 'Network name', spellcheck: false });
+    Object.assign(pass, { type: 'password', placeholder: 'Password', autocomplete: 'off', spellcheck: false });
+    ssid.setAttribute('aria-label', 'Network name'); pass.setAttribute('aria-label', 'Wi-Fi password');
+    const wifi = h('div', 'qr-wifi',
+      h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Network'), ssid),
+      h('label', 'tl-field-wrap qr-pass', h('span', 'tl-box-title', 'Password'), pass),
+      h('div', 'tl-bar', seg([['WPA', 'WPA/WPA2/WPA3'], ['WEP', 'WEP'], ['none', 'No password']], s.auth, (v) => { s.auth = v; run(); }, 'Security'),
+        check('Hidden network', s.hidden, (v) => { s.hidden = v; run(); }), check('Show password', false, (v) => { pass.type = v ? 'text' : 'password'; })),
+      h('p', 'tl-note tl-after tl-info', 'The password is never saved and never leaves this page.'));
+    const color = (key, label) => { const i = h('input', 'qr-color'); i.type = 'color'; i.value = s[key]; i.setAttribute('aria-label', label); i.addEventListener('input', () => { s[key] = i.value; run(); }); return h('label', 'opt', label + ' ', i); };
+    const cv = h('canvas', 'qr-canvas'), stat = h('p', 'muted small im-info'), notes = h('div'), view = h('div', 'qr-view', cv, stat);
+    let q = null;
+    const text = () => (s.mode === 'wifi' ? (s.ssid ? wifiQr({ ssid: s.ssid, pass: pass.value, auth: s.auth, hidden: s.hidden }) : '') : s.text);
+    const draw = (c, mod) => {
+      const n = q.size + 8; c.width = c.height = n * mod;
+      const g = c.getContext('2d'); g.fillStyle = s.light; g.fillRect(0, 0, c.width, c.height); g.fillStyle = s.dark;
+      q.rows.forEach((r, y) => r.forEach((on, x) => { if (on) g.fillRect((x + 4) * mod, (y + 4) * mod, mod, mod); }));
+    };
+    const run = () => {
+      s.text = input.value; s.ssid = ssid.value; save(s);
+      input.hidden = s.mode !== 'text'; wifi.hidden = s.mode !== 'wifi'; wifi.querySelector('.qr-pass').hidden = s.auth === 'none';
+      notes.replaceChildren(); stat.textContent = '';
+      const t = text();
+      if (!t) { q = null; cv.hidden = true; view.querySelector('.tl-empty')?.remove(); stat.hidden = true; view.append(emptyNote(s.mode === 'wifi' ? 'Type the network name to make a code.' : 'The QR code appears here as you type.')); return; }
+      view.querySelector('.tl-empty')?.remove();
+      q = qrEncode(t, s.ecc);
+      if (q.error) { stat.hidden = true; notes.append(h('p', 'tl-note tl-after tl-bad', q.error)); q = null; cv.hidden = true; return; }
+      cv.hidden = false; stat.hidden = false; draw(cv, Math.max(2, Math.floor(296 / (q.size + 8))));
+      const bytes = new TextEncoder().encode(t).length;
+      stat.textContent = `Version ${q.version} · ${q.size}×${q.size} · ${bytes} byte${pl(bytes)}`;
+      const d = colorInfo(colorRead(s.dark)).rgb8, l = colorInfo(colorRead(s.light)).rgb8, lum = (c) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+      if (contrast(d, l) < 4) notes.append(h('p', 'tl-note tl-after tl-warn', 'The two colors are close. Some phones will not read this code; use more contrast.'));
+      else if (lum(d) > lum(l)) notes.append(h('p', 'tl-note tl-after tl-warn', 'Light on dark: many phone cameras only read dark modules on a light background.'));
+      if (q.version > 15) notes.append(h('p', 'tl-note tl-after tl-info', 'A big code with small modules. Print it larger, or shorten the text, so phones read it from a distance.'));
+    };
+    input.addEventListener('input', debounce(run, 120));
+    for (const i of [ssid, pass]) i.addEventListener('input', debounce(run, 120));
+    const name = () => (s.mode === 'wifi' ? `wifi-${s.ssid}` : 'qr-code').replace(/[^\w-]+/g, '-').slice(0, 40);
+    root.append(
+      bar(seg([['text', 'Text or link'], ['wifi', 'Wi-Fi']], s.mode, (v) => { s.mode = v; run(); }, 'Kind'),
+        seg([['L', 'L 7%'], ['M', 'M 15%'], ['Q', 'Q 25%'], ['H', 'H 30%']], s.ecc, (v) => { s.ecc = v; run(); }, 'Error correction'), color('dark', 'Code'), color('light', 'Background'), grow(),
+        example(() => { if (s.mode === 'wifi') { ssid.value = 'Cafe Guest'; pass.value = 'espresso-2026'; } else input.value = 'https://devshire.in/tools/qr-code'; run(); }),
+        button('Clear', () => { input.value = ''; ssid.value = ''; pass.value = ''; run(); })),
+      h('div', 'tl-two', box('Content', h('div', 'tl-stack', input, wifi)), box('QR code', h('div', '', view, notes),
+        seg([['512', '512'], ['1024', '1024'], ['2048', '2048 px']], s.px, (v) => { s.px = v; save(s); }, 'PNG size'),
+        button('PNG', () => { if (!q) return toast('Nothing to download yet.'); const c = h('canvas'); draw(c, Math.max(1, Math.round(Number(s.px) / (q.size + 8)))); c.toBlob((b) => saveFile(b, name() + '.png'), 'image/png'); }),
+        button('SVG', () => { if (!q) return toast('Nothing to download yet.'); saveFile(new Blob([qrSvg(q, 4, s.dark, s.light)], { type: 'image/svg+xml' }), name() + '.svg'); }))),
+    );
+    run();
+  },
+
+  image() {
+    // The picture is read and re-drawn in this tab only. A canvas never copies EXIF, so camera and GPS data drop out.
+    const s = { fmt: 'image/webp', q: 80, w: '', ...saved };
+    let src = null, name = 'image', size = 0, outBlob = null, job = 0;
+    const cvIn = h('canvas', 'im-canvas'), cvOut = h('canvas', 'im-canvas'), inInfo = h('p', 'muted small im-info'), stat = h('p', 'muted small im-info'), notes = h('div');
+    const inView = h('div', 'im-view', cvIn, inInfo), outView = h('div', 'im-view', cvOut, stat);
+    const width = h('input', 'tl-field tl-mono im-w'); Object.assign(width, { type: 'number', min: 1, max: 16384, placeholder: 'Original', value: s.w }); width.setAttribute('aria-label', 'Width in pixels');
+    const qual = h('input', 'tl-range'); Object.assign(qual, { type: 'range', min: 10, max: 100, value: s.q }); qual.setAttribute('aria-label', 'Quality');
+    const qOut = h('b', 'tl-len', String(s.q)), qWrap = h('label', 'opt tl-len-wrap', 'Quality ', qual, qOut);
+    const inBox = box('Original', inView);
+    const run = async () => {
+      s.w = width.value; s.q = Number(qual.value); qOut.textContent = s.q; save(s);
+      qWrap.hidden = s.fmt === 'image/png';
+      notes.replaceChildren(); stat.textContent = '';
+      if (!src) { cvIn.hidden = cvOut.hidden = true; inInfo.textContent = ''; outBlob = null; if (!outView.querySelector('.tl-empty')) outView.append(emptyNote('Open or drop an image: PNG, JPEG, WebP, GIF, AVIF or SVG.')); return; }
+      outView.querySelector('.tl-empty')?.remove();
+      const w = Math.min(Number(s.w) || src.width, src.width), hgt = Math.max(1, Math.round(src.height * (w / src.width)));
+      if (Number(s.w) > src.width) notes.append(h('p', 'tl-note tl-after tl-info', `Kept at ${src.width} px wide: making a picture bigger only blurs it.`));
+      cvOut.width = w; cvOut.height = hgt;
+      const g = cvOut.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      if (s.fmt === 'image/jpeg') { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, hgt); } else g.clearRect(0, 0, w, hgt);
+      g.drawImage(src, 0, 0, w, hgt); cvOut.hidden = false;
+      const me = ++job;
+      const blob = await new Promise((r) => cvOut.toBlob(r, s.fmt, s.q / 100));
+      if (me !== job) return;
+      outBlob = blob;
+      if (!blob) return notes.append(h('p', 'tl-note tl-after tl-bad', 'This browser could not save that format. Pick another.'));
+      if (blob.type !== s.fmt) notes.append(h('p', 'tl-note tl-after tl-warn', `This browser cannot save ${s.fmt.slice(6).toUpperCase()}, so this is ${blob.type.slice(6).toUpperCase()}.`));
+      const pct = Math.round((1 - blob.size / size) * 100);
+      stat.textContent = `${w} × ${hgt} · ${bytesText(blob.size)} · ${pct >= 0 ? `${pct}% smaller` : `${-pct}% bigger`}`;
+      stat.className = `small im-info ${pct > 0 ? 'tl-stat good' : 'muted'}`;
+      if (s.fmt === 'image/jpeg' && /png|webp|gif|svg/.test(name)) notes.append(h('p', 'tl-note tl-after tl-info', 'JPEG has no see-through parts; they are filled with white.'));
+    };
+    const load = async (f) => {
+      if (!/^image\//.test(f.type)) return toast('That is not an image.');
+      if (f.size > 60 * 2 ** 20) return toast('That image is over 60 MB. Open a smaller one.');
+      try { src = await createImageBitmap(f); } catch { return toast('This browser cannot read that image.'); }
+      name = f.name.replace(/\.[^.]+$/, '') || 'image'; size = f.size;
+      const sc = Math.min(1, 960 / src.width); cvIn.width = Math.round(src.width * sc); cvIn.height = Math.round(src.height * sc);
+      cvIn.getContext('2d').drawImage(src, 0, 0, cvIn.width, cvIn.height); cvIn.hidden = false;
+      inInfo.textContent = `${f.name} · ${src.width} × ${src.height} · ${bytesText(f.size)}`;
+      run();
+    };
+    const open = fileBtn(inBox, load);
+    width.addEventListener('input', debounce(run, 250));
+    qual.addEventListener('input', () => { qOut.textContent = qual.value; });
+    qual.addEventListener('change', run);
+    const ext = () => ({ 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png' }[outBlob?.type] || 'png');
+    root.append(
+      bar(seg([['image/webp', 'WebP'], ['image/jpeg', 'JPEG'], ['image/png', 'PNG']], s.fmt, (v) => { s.fmt = v; run(); }, 'Save as'), qWrap,
+        h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Width'), width), grow(),
+        example(async () => {
+          const c = new OffscreenCanvas(1600, 1000), g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 1600, 1000);
+          gr.addColorStop(0, '#0d3b2a'); gr.addColorStop(0.5, '#16794a'); gr.addColorStop(1, '#a3e635'); g.fillStyle = gr; g.fillRect(0, 0, 1600, 1000);
+          for (let i = 0; i < 40; i++) { g.fillStyle = `rgb(255 255 255 / ${0.04 + (i % 5) * 0.02})`; g.beginPath(); g.arc((i * 397) % 1600, (i * 211) % 1000, 30 + (i % 7) * 25, 0, 7); g.fill(); }
+          g.fillStyle = '#fff'; g.font = '600 120px system-ui, sans-serif'; g.fillText('DevShire', 120, 560);
+          const b = await c.convertToBlob({ type: 'image/png' }); load(new File([b], 'example.png', { type: 'image/png' }));
+        }), open,
+        button('Clear', () => { src = null; size = 0; run(); })),
+      h('div', 'tl-two', inBox, box('Result', h('div', '', outView, notes),
+        button('Copy as data URI', () => { if (!outBlob) return toast('Nothing to copy yet.'); if (outBlob.size > 2 * 2 ** 20) return toast('Over 2 MB: too big for a data URI. Download it instead.'); const r = new FileReader(); r.onload = () => copy(r.result); r.readAsDataURL(outBlob); }),
+        button('Download', () => { if (!outBlob) return toast('Nothing to download yet.'); saveFile(outBlob, `${name}.${ext()}`); }))),
+      h('p', 'tl-note tl-after tl-info', 'Saved copies carry no EXIF data, so camera details and GPS location are left out.'),
+    );
+    run();
+  },
+
+  'json-code'() {
+    const s = { text: '', lang: 'go', root: 'Root', ...saved };
+    const input = area('Paste JSON, such as an API response; or open or drop a file', 16); input.value = s.text;
+    const rootIn = h('input', 'tl-field tl-mono jc-root'); Object.assign(rootIn, { type: 'text', value: s.root, spellcheck: false }); rootIn.setAttribute('aria-label', 'Name of the top type');
+    const outs = {}, cur = () => (outs[s.lang] ||= out(s.lang));
+    const slot = h('div', 'tl-stack'), stat = h('span', 'muted small tl-stat');
+    const inBox = box('JSON', input), outBox = box('', slot, stat, copyBtn(() => cur().text),
+      button('Download', () => { const t = cur().text; if (!t) return toast('Nothing to download yet.'); saveFile(new Blob([t], { type: 'text/plain' }), `${rootIn.value || 'Root'}.${LANGS[s.lang].ext}`); }));
+    const run = () => {
+      s.text = input.value; s.root = rootIn.value; save(s);
+      outBox.querySelector('.tl-box-title').textContent = LANGS[s.lang].name;
+      slot.replaceChildren(cur().el); stat.textContent = '';
+      if (!s.text.trim()) return cur().empty('Types appear here.');
+      const r = jsonToCode(s.text, s.lang, s.root.trim() || 'Root');
+      if (r.error) { const p = jsonParse(s.text); return cur().error(p.error ? (p.line ? `Line ${p.line}, column ${p.col}: ${p.error}` : p.error) : r.error, p.line ? button(`Go to line ${p.line}`, () => goLine(input, p.line), 'ghost sm') : ''); }
+      cur().set(r.code); stat.textContent = `${r.types} type${pl(r.types)}`;
+    };
+    input.addEventListener('input', debounce(run, 200)); rootIn.addEventListener('input', debounce(run, 200));
+    const open = fileBtn(inBox, async (f) => { if (f.size > 20 * 2 ** 20) return toast('That file is over 20 MB. Open a smaller file.'); input.value = await f.text(); run(); });
+    root.append(
+      bar(seg(CODE_LANGS, s.lang, (v) => { s.lang = v; run(); }, 'Language'), h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Name'), rootIn), grow(),
+        example(() => { input.value = JSON.stringify(EXAMPLE_ORDER, null, 2); run(); }), open, button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, outBox),
+    );
+    run();
+  },
+
+  lines() {
+    const s = { text: '', sort: 'none', unique: true, icase: false, trim: true, empty: true, reverse: false, ...saved };
+    const input = area('Paste lines: a list, a log, column values', 16); input.value = s.text;
+    const o = out(), stat = h('span', 'muted small tl-stat');
+    const run = () => {
+      s.text = input.value; save(s);
+      if (!s.text) { stat.textContent = ''; return o.empty('The result appears here.'); }
+      const r = linesRun(s.text, s);
+      o.set(r.text);
+      stat.textContent = `${r.before} line${pl(r.before)} → ${r.after}${r.repeats ? ` · ${r.repeats} repeated` : ''}`;
+    };
+    input.addEventListener('input', debounce(run, 150));
+    const opt = (k, label) => check(label, s[k], (v) => { s[k] = v; run(); });
+    root.append(
+      bar(seg(LINE_SORTS, s.sort, (v) => { s.sort = v; run(); }, 'Sort'), opt('unique', 'Remove repeats'), opt('icase', 'Ignore case'), opt('trim', 'Trim spaces'), opt('empty', 'Drop empty lines'), opt('reverse', 'Reverse'), grow(),
+        example(() => { input.value = EXAMPLE_LINES; run(); }), button('⇄ Use result', () => { if (!o.text) return; input.value = o.text; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('Lines', input), box('Result', o.el, stat, copyBtn(() => o.text))),
+    );
+    run();
+  },
+
+  'fake-data'() {
+    const s = { spec: FAKE_DEFAULT, fmt: 'json', count: 10, seed: 1, table: 'users', ...saved };
+    const input = area('One field per line, like  email  or  status: active|paused', 10); input.value = s.spec;
+    const count = h('input', 'tl-field tl-mono fk-n'); Object.assign(count, { type: 'number', min: 1, max: 1000, value: s.count }); count.setAttribute('aria-label', 'Rows');
+    const table = h('input', 'tl-field tl-mono fk-t'); Object.assign(table, { type: 'text', value: s.table, spellcheck: false }); table.setAttribute('aria-label', 'Table name');
+    const tableWrap = h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Table'), table);
+    const outs = {}, cur = () => (outs[s.fmt] ||= out({ json: 'json', ndjson: 'json', sql: 'sql' }[s.fmt]));
+    const slot = h('div', 'tl-stack'), notes = h('div'), stat = h('span', 'muted small tl-stat');
+    const types = h('div', 'fk-types', h('span', 'muted small', 'Add:'), ...Object.entries(FAKE_TYPES).map(([k, d]) => { const b = button(k, () => { input.value = input.value.replace(/\n?$/, '\n') + k; run(); }, 'ghost sm fk-type'); b.title = d; return b; }));
+    const run = () => {
+      s.spec = input.value; s.count = Math.min(1000, Math.max(1, Number(count.value) || 10)); s.table = table.value.trim() || 'items'; save(s);
+      tableWrap.hidden = s.fmt !== 'sql'; slot.replaceChildren(cur().el);
+      const sp = fakeSpec(s.spec);
+      notes.replaceChildren(...issues(sp.problems, input));
+      if (!sp.fields.length) { stat.textContent = ''; return cur().empty('Add a field on the left, such as name or email.'); }
+      cur().set(fakeAs(fakeRows(sp.fields, s.count, s.seed), s.fmt, s.table));
+      stat.textContent = `${s.count} row${pl(s.count)} · ${sp.fields.length} field${pl(sp.fields.length)}`;
+    };
+    for (const i of [input, count, table]) i.addEventListener('input', debounce(run, 200));
+    root.append(
+      bar(seg([['json', 'JSON'], ['csv', 'CSV'], ['sql', 'SQL'], ['ndjson', 'JSON lines']], s.fmt, (v) => { s.fmt = v; run(); }, 'Format'),
+        h('label', 'tl-field-wrap', h('span', 'tl-box-title', 'Rows'), count), tableWrap, grow(),
+        button('↻ New data', () => { s.seed = (s.seed * 7919 + 13) % 2147483647; run(); }, 'ghost sm tl-ex'), button('Reset fields', () => { input.value = FAKE_DEFAULT; run(); })),
+      h('div', 'tl-two', box('Fields', h('div', 'tl-stack', input, notes, types)), box('Data', slot, stat, copyBtn(() => cur().text),
+        button('Download', () => { const t = cur().text; if (!t) return toast('Nothing to download yet.'); const e = { json: 'json', ndjson: 'ndjson', csv: 'csv', sql: 'sql' }[s.fmt]; saveFile(new Blob([t], { type: 'text/plain' }), `${s.table}.${e}`); }))),
+    );
+    run();
+  },
+
+  'hidden-chars'() {
+    const s = { text: '', fix: ['invisible', 'bidi', 'space', 'control', 'lookalike'], ...saved };
+    const input = area('Paste text or code to look for hidden characters', 12); input.value = s.text;
+    const list = h('div'), marked = h('pre', 'tl-pre hc-marked'), o = out(), stat = h('span', 'muted small tl-stat');
+    const SIGN = { space: '␣', invisible: '¦', bidi: '⇄', control: '␀', line: '↵' };
+    const run = () => {
+      s.text = input.value; save(s);
+      if (!s.text) { stat.textContent = ''; list.replaceChildren(emptyNote('Every hidden or look-alike character is listed here.')); marked.replaceChildren(); o.empty('The cleaned text appears here.'); return; }
+      const found = hiddenScan(s.text), n = found.reduce((a, f) => a + f.count, 0);
+      stat.textContent = n ? `${n} found` : 'None found'; stat.className = `small tl-stat ${n ? 'bad' : 'good'}`;
+      list.replaceChildren(...(n ? [] : [h('p', 'tl-note tl-after tl-ok', '✓ No hidden or look-alike characters.')]),
+        ...found.map((f, i) => h('div', 'tl-row hc-row', h('span', 'tl-row-label', h('code', '', f.code)),
+          h('span', 'tl-row-val', `${f.name} `, h('span', 'muted small', `× ${f.count}`), f.kind === 'bidi' && found.findIndex((x) => x.kind === 'bidi') === i ? h('span', 'tl-row-help tl-bad', 'Can make code read differently from how it runs (Trojan Source).') : null),
+          button(`Line ${f.lines[0]}`, () => goLine(input, f.lines[0]), 'ghost sm tl-row-copy'))));
+      const big = s.text.length > 200000;
+      marked.replaceChildren(...(big ? [s.text.slice(0, 2000) + '\n…'] : hiddenParts(s.text).map((p) => {
+        if (typeof p === 'string') return p;
+        const m = h('mark', `hc-mark hc-${p.kind}`, SIGN[p.kind] || p.ch); m.title = `${p.name}${p.fix !== '' ? ` → "${p.fix.replace('\n', '↵')}"` : ''}`;
+        return p.kind === 'line' && p.ch !== '\r' ? [m, '\n'] : m;
+      }).flat()));
+      o.set(hiddenClean(s.text, new Set(s.fix)));
+    };
+    input.addEventListener('input', debounce(run, 200));
+    const fixes = HIDDEN_KINDS.filter(([k]) => k !== 'line').map(([k, label]) => check(label, s.fix.includes(k), (v) => { s.fix = v ? [...s.fix, k] : s.fix.filter((x) => x !== k); run(); }));
+    root.append(
+      h('div', 'tl-two', box('Text', input, example(() => { input.value = EXAMPLE_HIDDEN; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })), box('Found', list, stat)),
+      box('Marked', marked, h('span', 'muted small', '␣ odd space · ¦ invisible · ⇄ direction · ␀ control')),
+      box('Cleaned', h('div', '', h('div', 'tl-bar hc-fix', h('span', 'muted small', 'Fix: '), ...fixes), o.el), copyBtn(() => o.text)),
+    );
+    run();
+  },
+
+  'contrast'() {
+    const s = { fg: '#7a8580', bg: '#ffffff', ...saved };
+    const field = (key, label) => {
+      const t = h('input', 'tl-field tl-mono cc-in'), p = h('input', 'qr-color');
+      Object.assign(t, { type: 'text', value: s[key], spellcheck: false }); t.setAttribute('aria-label', label);
+      p.type = 'color'; p.setAttribute('aria-label', label + ' picker');
+      t.addEventListener('input', debounce(() => { s[key] = t.value; run(); }, 150));
+      p.addEventListener('input', () => { t.value = s[key] = p.value; run(); });
+      return { t, p, el: h('label', 'tl-field-wrap cc-field', h('span', 'tl-box-title', label), p, t) };
+    };
+    const F = field('fg', 'Text'), B = field('bg', 'Background');
+    const big = h('div', 'cc-ratio'), verdicts = h('div'), fixes = h('div'), err = h('div');
+    const prev = h('div', 'cc-prev', h('p', 'cc-big', 'Large heading, 24px'), h('p', 'cc-body', 'Body text at 16px. The quick brown fox jumps over the lazy dog.'), h('p', 'cc-small', 'Small print at 13px · 1,234.56'), h('span', 'cc-ui', '● Button outline'));
+    const rgb = (v) => { const k = colorRead(v); return k ? colorInfo(k).rgb8 : null; };
+    const grade = (r, aa, aaa) => (r >= aaa ? ['AAA', 'good'] : r >= aa ? ['AA', 'good'] : ['Fails', 'bad']);
+    const run = () => {
+      save(s);
+      const f = rgb(s.fg), b = rgb(s.bg);
+      for (const [x, c] of [[F, f], [B, b]]) { x.t.classList.toggle('bad', !c); if (c) x.p.value = hex6(c); }
+      err.replaceChildren(); big.hidden = verdicts.hidden = fixes.hidden = !f || !b; if (!f || !b) { err.append(h('p', 'tl-note tl-after tl-bad', `Can't read the ${!f ? 'text' : 'background'} color. Try #1a2b3c, rgb(26 43 60) or a name like navy.`)); return; }
+      const [fg, bg] = blend(f, b), r = contrast(fg, bg);
+      prev.style.color = `rgb(${fg.r} ${fg.g} ${fg.b})`; prev.style.background = `rgb(${bg.r} ${bg.g} ${bg.b})`;
+      const [g] = grade(r, 4.5, 7);
+      big.replaceChildren(h('b', '', `${r.toFixed(2)}:1`), h('span', `cc-grade ${g === 'Fails' ? 'bad' : 'good'}`, g === 'Fails' ? (r >= 3 ? 'Large text only' : 'Fails') : `Passes ${g}`));
+      const row = (label, aa, aaa, note) => { const [t, c] = aaa ? grade(r, aa, aaa) : r >= aa ? ['AA', 'good'] : ['Fails', 'bad']; return h('div', 'tl-row', h('span', 'tl-row-label', label), h('span', 'tl-row-val', h('b', `cc-v ${c}`, t === 'Fails' ? 'Fails' : `Passes ${t}`), h('span', 'muted small', ` ${note}`))); };
+      verdicts.replaceChildren(h('div', 'tl-rows',
+        row('Body text', 4.5, 7, 'AA needs 4.5:1, AAA 7:1'), row('Large text', 3, 4.5, '24px, or 19px bold: AA 3:1, AAA 4.5:1'), row('Icons, borders', 3, 0, 'WCAG 1.4.11 needs 3:1')));
+      fixes.replaceChildren(...[[4.5, 'AA'], [7, 'AAA']].filter(([t]) => r < t).map(([t, l]) => {
+        const c = contrastFix(fg, bg, t); if (!c) return h('p', 'tl-note tl-after tl-warn', `No text color reaches ${l} on this background.`);
+        const hx = hex6(c);
+        return h('p', 'tl-note tl-after cc-fix', h('span', 'cc-chip'), ` Closest text color for ${l}: `, h('code', '', hx), ` (${contrast(c, bg).toFixed(2)}:1) `, button('Use', () => { F.t.value = s.fg = hx; run(); }, 'ghost sm'), button('Copy', () => copy(hx), 'ghost sm'));
+      }));
+      fixes.querySelectorAll('.cc-chip').forEach((ch, i) => { const c = contrastFix(fg, bg, [4.5, 7].filter((t) => r < t)[i]); if (c) ch.style.background = hex6(c); });
+    };
+    root.append(
+      bar(F.el, button('⇄ Swap', () => { [s.fg, s.bg] = [s.bg, s.fg]; F.t.value = s.fg; B.t.value = s.bg; run(); }), B.el, grow(),
+        example(() => { F.t.value = s.fg = '#8a94a6'; B.t.value = s.bg = '#f7f6f2'; run(); })),
+      h('div', 'tl-two', box('Preview', prev), box('Result', h('div', '', err, big, verdicts, fixes))),
+    );
+    run();
+  },
+
+  bcrypt() {
+    // Passwords are never saved or sent: no Share, nothing in storage (see keep), the work runs in a worker on this page.
+    const s = { cost: '10', ...saved };
+    const pwField = (label, ac) => { const i = h('input', 'tl-field tl-mono'); Object.assign(i, { type: 'password', autocomplete: ac, spellcheck: false, placeholder: label }); i.setAttribute('aria-label', label); return i; };
+    const pw = pwField('Password to hash', 'new-password'), pw2 = pwField('Password to check', 'off');
+    const hashIn = h('input', 'tl-field tl-mono'); Object.assign(hashIn, { type: 'text', spellcheck: false, placeholder: '$2b$10$…' }); hashIn.setAttribute('aria-label', 'bcrypt hash');
+    const made = h('div'), checked = h('div'), stat = h('span', 'muted small tl-stat'), vstat = h('span', 'small tl-stat');
+    const make = async () => {
+      if (!pw.value) { made.replaceChildren(emptyNote('Type a password and press Hash.')); stat.textContent = ''; return; }
+      stat.textContent = 'Working…'; const t0 = performance.now();
+      const r = await bcryptMake(['hash', pw.value, Number(s.cost)]); if (!r) return;
+      stat.textContent = `${Math.round(performance.now() - t0)} ms`;
+      made.replaceChildren(rows([['Hash', r.hash]]), r.long ? h('p', 'tl-note tl-after tl-warn', 'Only the first 72 bytes count. bcrypt ignores the rest, so a longer password is no stronger.') : '');
+    };
+    const verify = async () => {
+      vstat.textContent = ''; vstat.className = 'small tl-stat';
+      const hv = hashIn.value.trim();
+      if (!hv) return checked.replaceChildren(emptyNote('Paste a hash to see if a password matches it.'));
+      const info = bcryptInfo(hv);
+      if (info.error) return checked.replaceChildren(h('p', 'tl-note tl-after tl-bad', info.error));
+      const parts = rows([['Version', `$${info.version}$`, info.version === '2b' || info.version === '2y' ? 'current' : info.version === '2a' ? 'older, works the same for most passwords' : 'old'], ['Cost', String(info.cost), `2^${info.cost} rounds`], ['Salt', info.salt]]);
+      if (info.cost < 10) parts.append(h('p', 'tl-note tl-after tl-warn', 'Cost below 10 is quick to crack on today\'s hardware. Use 10 to 12.'));
+      if (!pw2.value) return checked.replaceChildren(parts);
+      if (info.cost > 16) return checked.replaceChildren(parts, h('p', 'tl-note tl-after tl-warn', 'Cost over 16 would take minutes here. Not checked.'));
+      checked.replaceChildren(parts); vstat.textContent = 'Checking…';
+      const r = await bcryptCheck(['check', pw2.value, hv]); if (!r) return;
+      vstat.textContent = r.match ? '✓ Matches' : '✗ Does not match'; vstat.className = `small tl-stat ${r.match ? 'good' : 'bad'}`;
+    };
+    pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') make(); });
+    for (const i of [pw2, hashIn]) i.addEventListener('input', debounce(verify, 300));
+    const show = (...ins) => check('Show', false, (v) => { for (const i of ins) i.type = v ? 'text' : 'password'; });
+    root.append(
+      bar(seg([['8', '8'], ['10', '10'], ['12', '12'], ['14', '14']], s.cost, (v) => { s.cost = v; save(s); }, 'Cost'), h('span', 'muted small', 'Each step doubles the time.'), grow(),
+        example(() => { pw.value = 'correct horse battery staple'; make().then(() => { const v = made.querySelector('.tl-row-val code')?.textContent; if (v) { hashIn.value = v; pw2.value = pw.value; verify(); } }); }),
+        button('Clear', () => { pw.value = pw2.value = hashIn.value = ''; make(); verify(); })),
+      h('div', 'tl-two',
+        box('Make a hash', h('div', '', h('div', 'bc-form', h('div', 'bc-row', pw, button('Hash', make, 'primary sm')), show(pw)), made), stat),
+        box('Check a password', h('div', '', h('div', 'bc-form', hashIn, pw2, show(pw2)), checked), vstat)),
+      h('p', 'tl-note tl-after tl-info', 'Passwords are never saved and never leave this page. The hashing runs in the background, so the page stays responsive.'),
+    );
+    make(); verify();
+  },
+
+  'user-agent'() {
+    const s = { text: '', ...saved };
+    const mine = navigator.userAgent;
+    const input = area('Paste a User-Agent, or many from a log (one per line)', 8); input.value = s.text || mine;
+    const res = h('div'), hints = h('div'), stat = h('span', 'muted small tl-stat');
+    const run = () => {
+      s.text = input.value === mine ? '' : input.value; save(s);
+      const lines = input.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      stat.textContent = ''; hints.replaceChildren();
+      if (!lines.length) return res.replaceChildren(emptyNote('Browser, system and device appear here.'));
+      if (lines.length > 1) { // a log: count each kind
+        const n = new Map();
+        for (const l of lines) { const k = uaLine(uaParse(l)); n.set(k, (n.get(k) || 0) + 1); }
+        stat.textContent = `${lines.length} lines · ${n.size} kind${pl(n.size)}`;
+        return res.replaceChildren(h('div', 'tl-rows', ...[...n].sort((a, b) => b[1] - a[1]).slice(0, 300).map(([k, c]) =>
+          h('div', 'tl-row', h('span', 'tl-row-label', `× ${c}`), h('span', 'tl-row-val', k, h('span', 'muted small', ` ${Math.round((c / lines.length) * 100)}%`))))));
+      }
+      const r = uaParse(lines[0]);
+      res.replaceChildren(rows([
+        ['Browser', [r.browser, r.version].filter(Boolean).join(' ')], ['Engine', r.engine], ['System', [r.os, r.osVersion].filter(Boolean).join(' ')],
+        ['Device', [r.device, r.model].filter(Boolean).join(' · ')], ['CPU', r.cpu], ['Bot', r.bot],
+      ].filter(([, v]) => v)), ...(r.frozen ? [h('p', 'tl-note tl-after tl-info', 'Browsers now freeze parts of this text for privacy, so the real system version may be newer.')] : []));
+      if (lines[0] === mine && navigator.userAgentData?.getHighEntropyValues) { // your own browser can tell more (client hints)
+        navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model', 'architecture', 'bitness', 'fullVersionList']).then((d) => {
+          if (input.value.trim() !== mine) return;
+          const win = d.platform === 'Windows' && d.platformVersion ? (parseInt(d.platformVersion, 10) >= 13 ? ' 11' : ' 10') : '';
+          const brands = (d.fullVersionList || []).filter((b) => !/Not.?A.?Brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`).join(', ');
+          hints.replaceChildren(box('Your browser also says', rows([
+            ['Browsers', brands], ['System', `${d.platform}${win || (d.platformVersion ? ' ' + d.platformVersion : '')}`],
+            ['CPU', [d.architecture, d.bitness && d.bitness + '-bit'].filter(Boolean).join(', ')], ['Model', d.model], ['Mobile', d.mobile ? 'yes' : 'no'],
+          ].filter(([, v]) => v))));
+        }).catch(() => {});
+      }
+    };
+    input.addEventListener('input', debounce(run, 150));
+    root.append(
+      h('div', 'tl-two', box('User-Agent', input, button('Mine', () => { input.value = mine; run(); }), example(() => { input.value = EXAMPLE_UAS; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+        box('Result', h('div', 'tl-stack tl-padb', res, hints), stat)),
+    );
+    run();
+  },
+
+  keycode() {
+    const pad = h('div', 'kc-pad'); pad.tabIndex = 0;
+    pad.setAttribute('aria-label', 'Press any key here');
+    const big = h('div', 'kc-key', 'Press any key'), sub = h('div', 'muted small', 'Click here first if nothing happens. Tab moves on.'), hist = h('div', 'kc-hist');
+    pad.append(big, sub, hist);
+    const info = h('div', 'tl-padb', emptyNote('Every detail of the key you press appears here.'));
+    const MOD = { Control: 'ctrlKey', Alt: 'altKey', Shift: 'shiftKey', Meta: 'metaKey' };
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const NAME = { ctrlKey: 'Ctrl', altKey: mac ? 'Option' : 'Alt', shiftKey: 'Shift', metaKey: mac ? 'Cmd' : 'Meta' };
+    const seen = []; // only on this page; never saved
+    pad.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // the site's own shortcuts stay quiet here
+      if (e.key !== 'Tab') e.preventDefault();
+      const mods = Object.values(MOD).filter((m) => e[m] && MOD[e.key] !== m);
+      const name = e.key === ' ' ? 'Space' : e.key;
+      const combo = [...mods.map((m) => NAME[m]), name.length === 1 ? name.toUpperCase() : name].join(' + ');
+      big.textContent = name; big.classList.toggle('kc-long', name.length > 3);
+      const js = `if (${[...mods.map((m) => `e.${m}`), `e.key === ${JSON.stringify(e.key)}`].join(' && ')}) {`;
+      info.replaceChildren(rows([
+        ['event.key', e.key, e.key === ' ' ? '(a space)' : ''], ['event.code', e.code, 'the physical key'], ['Combo', combo],
+        ['Modifiers', mods.map((m) => NAME[m]).join(' + ') || 'none'], ['Location', ['Standard', 'Left', 'Right', 'Numpad'][e.location] || String(e.location)],
+        ['event.keyCode', String(e.keyCode), 'old: use key or code'], ['Held down', e.repeat ? 'yes' : 'no'], ['JavaScript', js],
+      ]));
+      if (!e.repeat) { seen.unshift(combo); seen.length = Math.min(seen.length, 12); hist.replaceChildren(...seen.map((k) => h('kbd', '', k))); }
+    });
+    root.append(h('div', 'tl-two', box('Keyboard', pad), box('Details', info)));
+    pad.focus({ preventScroll: true });
+  },
+
+  semver() {
+    const s = { range: '^1.4.0', text: '', ...saved };
+    const [rangeIn, rangeWrap] = fieldIn('Range', s.range, 'sv-range');
+    const input = area('Versions: one per line, or separated by spaces or commas (npm view <package> versions works)', 14); input.value = s.text;
+    const means = h('p', 'tl-note'), list = h('div'), stat = h('span', 'muted small tl-stat');
+    const run = () => {
+      s.range = rangeIn.value; s.text = input.value; save(s);
+      let sets = null;
+      try { sets = svRange(s.range); means.className = 'tl-note tl-info sv-means'; means.textContent = `Means: ${svExplain(sets)}`; } catch (e) { means.className = 'tl-note tl-bad sv-means'; means.textContent = e.message; }
+      const words = s.text.split(/[\s,'"[\]]+/).filter(Boolean);
+      if (!words.length) { stat.textContent = ''; return list.replaceChildren(emptyNote('Each version is checked against the range here.')); }
+      const vs = new Map(), bad = [];
+      for (const w of words) { const v = svParse(w); if (v) vs.set(svText(v), v); else bad.push(w); }
+      const all = [...vs.values()].sort((a, b) => svCompare(b, a)), hit = new Set(sets ? all.filter((v) => svSatisfies(v, sets)) : []);
+      const best = all.find((v) => hit.has(v));
+      stat.textContent = `${hit.size} of ${all.length} match`;
+      list.replaceChildren(
+        ...(sets && all.length ? [h('p', `tl-note tl-after ${best ? 'tl-ok' : 'tl-warn'}`, best ? `Highest match: ${svText(best)}` : 'No version matches this range.')] : []),
+        ...(bad.length ? [h('p', 'tl-note tl-after tl-warn', `Not a version: ${bad.slice(0, 8).join(', ')}${bad.length > 8 ? ' …' : ''}`)] : []),
+        h('div', 'tl-rows', ...all.slice(0, 500).map((v) => h('div', `tl-row sv-row ${hit.has(v) ? 'sv-yes' : 'sv-no'}`,
+          h('span', 'tl-row-label', hit.has(v) ? '✓' : '✗'), h('span', 'tl-row-val', h('code', '', svText(v)), v.pre.length ? h('span', 'muted small', ' pre-release') : null)))));
+    };
+    rangeIn.addEventListener('input', debounce(run, 150)); input.addEventListener('input', debounce(run, 150));
+    root.append(
+      bar(rangeWrap, grow(), example(() => { rangeIn.value = EXAMPLE_SEMVER[0]; input.value = EXAMPLE_SEMVER[1]; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('Versions', input), box('Result', h('div', 'tl-stack tl-padb sv-res', means, list), stat)),
+    );
+    run();
+  },
+
+  'markdown-table'() {
+    const s = { text: '', align: 'auto', pad: true, ...saved };
+    const input = area('Paste CSV, cells copied from Excel or Google Sheets, a JSON list, or a Markdown table to tidy', 14); input.value = s.text;
+    const o = out(), prev = h('div', 'mt-prev'), stat = h('span', 'muted small tl-stat');
+    let data = [];
+    const run = () => {
+      s.text = input.value; save(s);
+      const r = mdRows(s.text); data = r.rows;
+      prev.replaceChildren(); stat.textContent = '';
+      if (r.error) return o.error(r.error);
+      if (!data.length) return o.empty('The Markdown table appears here.');
+      const al = s.align === 'auto' && r.align ? r.align : s.align;
+      o.set(mdTable(data, al, s.pad));
+      const cols = Math.max(...data.map((x) => x.length)), alc = Array.isArray(al) ? al : [];
+      stat.textContent = `${data.length - 1} row${pl(data.length - 1)} × ${cols} column${pl(cols)} · from ${r.from}`;
+      const cell = (tag, c, i) => h(tag, { l: 'mt-l', c: 'mt-c', r: 'mt-r' }[alc[i] || (s.align === 'auto' ? '' : s.align[0])] || '', c ?? '');
+      prev.append(h('table', '', h('thead', '', h('tr', '', ...Array.from({ length: cols }, (_, i) => cell('th', data[0][i], i)))),
+        h('tbody', '', ...data.slice(1, 201).map((row) => h('tr', '', ...Array.from({ length: cols }, (_, i) => cell('td', row[i], i)))))));
+    };
+    input.addEventListener('input', debounce(run, 150));
+    root.append(
+      bar(seg([['auto', 'Auto'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']], s.align, (v) => { s.align = v; run(); }, 'Align'),
+        check('Line up columns', s.pad, (v) => { s.pad = v; run(); }), grow(),
+        example(() => { input.value = EXAMPLE_TABLE; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('Data', input), box('Markdown', o.el, stat, button('Copy as CSV', () => (data.length ? copy(csvFromRows(data)) : toast('Nothing to copy yet.'))), copyBtn(() => o.text))),
+      fold('Preview', prev),
+    );
+    run();
+  },
+
+  'css-units'() {
+    const s = { value: '24px', root: '16', parent: '16', vw: '1440', vh: '900', minS: '16', maxS: '24', minW: '360', maxW: '1280', ...saved };
+    const conv = h('div'), fl = out(), flAt = h('p', 'muted small cu-at');
+    const f = {}, wrap = {};
+    const num = (k) => parseFloat(f[k].value);
+    const run = () => {
+      for (const k in f) s[k] = f[k].value;
+      save(s);
+      const c = { root: num('root') || 16, parent: num('parent') || 16, vw: num('vw') || 1440, vh: num('vh') || 900 };
+      const len = cssLen(s.value);
+      conv.replaceChildren(len ? rows(cssAll(len, c)) : h('p', 'tl-err', 'Type a length such as 24px, 1.5rem or 50vw.'));
+      const n = ['minS', 'maxS', 'minW', 'maxW'].map(num);
+      const cl = n.some(isNaN) ? { error: 'Fill in all four numbers.' } : cssClamp(...n, c.root);
+      if (cl.error) { flAt.textContent = ''; return fl.error(cl.error); }
+      fl.set(cl.css);
+      flAt.textContent = [360, 768, 1280, 1920].map((w) => `${w} wide: ${+cl.at(w).toFixed(1)}px`).join(' · ');
+    };
+    for (const [k, label] of [['value', 'Value'], ['root', 'Root font'], ['parent', 'Parent font'], ['vw', 'Screen width'], ['vh', 'Screen height'],
+      ['minS', 'Smallest'], ['maxS', 'Largest'], ['minW', 'From width'], ['maxW', 'To width']]) {
+      [f[k], wrap[k]] = fieldIn(label, s[k], `cu-n${k === 'value' ? ' cu-value' : ''}`);
+      f[k].addEventListener('input', debounce(run, 120));
+    }
+    root.append(
+      bar(wrap.value, wrap.root, wrap.parent, wrap.vw, wrap.vh),
+      h('div', 'tl-two', box('In every unit', conv),
+        box('Fluid size', h('div', 'cu-fluid', h('div', 'diff-bar tl-bar cu-fl', wrap.minS, wrap.maxS, wrap.minW, wrap.maxW), fl.el, flAt,
+          h('p', 'tl-note tl-after tl-info', 'Grows with the screen between the two widths. rem + vw keeps browser zoom working.')), copyBtn(() => fl.text))),
+    );
+    run();
+  },
+
+  hex() {
+    const s = { mode: 'text', text: '', fmt: 'spaced', ...saved };
+    const input = area('', 8); input.value = s.text;
+    const chip = fileChip(() => { file = null; chip.hide(); input.hidden = false; run(); });
+    const o = out(), as = out(), stat = h('span', 'muted small tl-stat'), asStat = h('span', 'muted small tl-stat');
+    const fmtSeg = seg(HEX_FORMATS, s.fmt, (v) => { s.fmt = v; run(); }, 'Write as');
+    const inBox = box('', h('div', 'tl-stack', chip.el, input)), fmtBar = bar(fmtSeg), asBox = box('', h('div', 'tl-stack', fmtBar, as.el), asStat, copyBtn(() => as.text));
+    let file = null;
+    const run = () => {
+      const toHex = s.mode === 'text';
+      s.text = input.value; save(s);
+      inBox.querySelector('.tl-box-title').textContent = toHex ? 'Text or file' : 'Hex';
+      asBox.querySelector('.tl-box-title').textContent = toHex ? 'As code' : 'As text';
+      input.placeholder = toHex ? 'Type or paste text, or open or drop any file' : 'Paste hex: 48 65 6c 6c 6f, 0x48, \\x48 and C arrays all work';
+      fmtBar.hidden = !toHex; asStat.textContent = '';
+      let b = toHex ? file || new TextEncoder().encode(input.value) : input.value.trim() ? hexParse(input.value) : new Uint8Array();
+      if (!b) { stat.textContent = ''; as.empty(''); return o.error('This is not hex. Use pairs of 0–9 and a–f; spaces, commas, 0x and \\x are fine.'); }
+      if (!b.length) { stat.textContent = ''; as.empty(''); return o.empty('The hex dump appears here.'); }
+      o.set(hexDump(b, 65536), true); o.el.classList.add('hx-dump', 'tl-padb');
+      stat.textContent = bytesText(b.length) + (b.length > 65536 ? ' · first 64 KB shown' : '');
+      if (!toHex) return as.set(new TextDecoder().decode(b), true);
+      if (b.length > 2 ** 20) { b = b.subarray(0, 2 ** 20); asStat.textContent = 'first 1 MB'; }
+      as.set(hexAs(b, s.fmt), true);
+    };
+    input.addEventListener('input', debounce(run, 150));
+    const open = fileBtn(inBox, async (fl) => {
+      if (fl.size > 50 * 2 ** 20) return toast('That file is over 50 MB. Open a smaller file.');
+      if (s.mode === 'hex') { input.value = await fl.text(); return run(); }
+      file = new Uint8Array(await fl.arrayBuffer()); input.value = ''; input.hidden = true; chip.show(fl); run();
+    });
+    root.append(
+      bar(seg([['text', 'Text → hex'], ['hex', 'Hex → text']], s.mode, (v) => { s.mode = v; if (v === 'hex' && file) { file = null; chip.hide(); input.hidden = false; } run(); }, 'Direction'), grow(),
+        example(() => { input.value = s.mode === 'text' ? 'Hello, DevShire! ✓\n' : '48 65 6c 6c 6f 2c 20 44 65 76 53 68 69 72 65 21 20 e2 9c 93'; run(); }), open,
+        button('Clear', () => { file = null; chip.hide(); input.hidden = false; input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', inBox, asBox),
+      box('Hex dump', o.el, stat),
+    );
+    run();
+  },
+
   'ssh-key'() {
     // Keys are made on this device by WebCrypto. They are never saved, sent, or put in the address bar.
     const comment = h('input', 'tl-field');
@@ -2268,6 +3290,181 @@ const pl = (n) => (n === 1 ? '' : 's');
 
 const EXAMPLE_JSON = '{"order":{"id":"A-1042","placed":"2026-11-27T10:15:00Z","items":[{"sku":"TEA-01","qty":2,"price":249},{"sku":"MUG-07","qty":1,"price":399}],"paid":true,"coupon":null}}';
 const EXAMPLE_JSON_B = '{"order":{"placed":"2026-11-27T10:15:00Z","id":"A-1042","items":[{"sku":"TEA-01","qty":3,"price":249},{"sku":"MUG-07","qty":1,"price":399}],"paid":true,"coupon":"WINTER10","gift":true}}';
+const EXAMPLE_STORE = {
+  store: {
+    name: 'Corner Books',
+    'opening hours': '9-6',
+    books: [
+      { title: 'Practical Parsing', author: 'Asha Rao', price: 12.5, tags: ['code', 'text'], isbn: '978-1-00-000001-1' },
+      { title: 'Rain and Shine', author: 'Ravi Menon', price: 8.99, tags: ['story'] },
+      { title: 'Small Servers', author: 'Meera Iyer', price: 24, tags: ['code', 'ops'], ebook: true },
+      { title: 'Tea at Four', author: 'Kabir Shah', price: 6.75, tags: ['story', 'food'], isbn: '978-1-00-000004-2' },
+    ],
+    bike: { color: 'green', price: 199 },
+  },
+};
+const EXAMPLE_SCHEMA = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  type: 'object',
+  required: ['id', 'name', 'email', 'role'],
+  additionalProperties: false,
+  properties: {
+    id: { type: 'integer' },
+    name: { type: 'string', minLength: 1 },
+    email: { type: 'string', format: 'email' },
+    age: { type: 'integer', minimum: 13 },
+    role: { $ref: '#/$defs/role' },
+  },
+  $defs: { role: { enum: ['admin', 'editor', 'viewer'] } },
+};
+const EXAMPLE_ORDER = {
+  id: 'A-1042', placed_at: '2026-11-27T10:15:00Z', paid: true, total: 897.5,
+  customer: { id: 42, name: 'Asha Rao', email: 'asha@example.com', phone: null },
+  items: [
+    { sku: 'TEA-01', qty: 2, price: 249, tags: ['tea', 'gift'] },
+    { sku: 'MUG-07', qty: 1, price: 399.5, gift_note: 'Happy birthday!' },
+  ],
+  'shipping-address': { line1: '12 MG Road', city: 'Pune', pin: '411001' },
+};
+const EXAMPLE_LINES = `banana
+apple
+  cherry
+Apple
+banana
+
+date
+cherry
+10
+9
+apple`;
+const FAKE_DEFAULT = `id
+name
+email
+city
+plan: free|pro|team
+signed_up: date
+active: bool`;
+// Built from escapes, so the hidden characters survive editors and copy-paste of this file.
+const EXAMPLE_UAS = [
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36',
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0',
+  'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+  'curl/8.7.1',
+].join('\n');
+const EXAMPLE_SEMVER = ['^1.4.0 || >=2.1 <2.3', '1.3.9 1.4.0 1.4.12 1.9.0 2.0.0-rc.1 2.0.0 2.1.0 2.2.5 2.3.0 3.0.0-beta.1 latest'];
+const EXAMPLE_TABLE = 'Tool,Runs in,Users,Share\nJSON Formatter,Browser,1200,Yes\nRegex Tester,Browser,860,No\n"Diff, side by side",Browser,430,Yes';
+const EXAMPLE_HIDDEN = 'const role = "user";\nif (isAdmin‮ ⁦// check later⁩ ⁦) {\n  grant(role);\n}\nlogin("pаypal.com")​;\nprice: 499 — “final”\r\nend\u0007';
+const EXAMPLE_USER = { id: 42, name: 'Asha', email: 'asha-at-example.com', age: 9, role: 'owner', team: 'web' };
+const EXAMPLE_COMPOSE = `version: "3.9"
+services:
+  web:
+    image: nginx
+    ports:
+      - "8080:80"
+    depends_on:
+      - apii
+  api:
+    build: ./api
+    ports:
+      - "8080:3000"
+    environment:
+      NODE_ENV: production
+    restart: on-failure
+    depends_on:
+      - db
+  db:
+    image: postgres:16
+    restat: always
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+`;
+const EXAMPLE_ENV = `# App settings
+APP_NAME=DevShire Demo
+PORT=8080
+DATABASE_URL="postgres://app:\${DB_PASS}@db:5432/app"
+API_KEY=replace-me
+DEBUG = true
+PORT=3000
+REDIS_URL=
+`;
+const EXAMPLE_TOML = `title = "Shop service"
+version = 3
+
+[server]
+host = "0.0.0.0"
+port = 8080
+timeout = "30s"
+
+[database]
+url = "postgres://db:5432/shop"
+pool = { min = 2, max = 10 }
+replicas = ["db-a", "db-b"]
+
+[[workers]]
+name = "mailer"
+every = "5m"
+started = 2026-12-01T09:30:00Z
+
+[[workers]]
+name = "cleanup"
+every = "1h"
+started = 2026-12-02T00:00:00Z
+`;
+const EXAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- A tiny book list -->
+<catalog shop="Corner Books" updated="2026-12-18">
+  <book id="b1" lang="en">
+    <title>Practical Parsing</title>
+    <author>Asha Rao</author>
+    <price currency="INR">499</price>
+  </book>
+  <book id="b2" lang="en">
+    <title>Rain &amp; Shine</title>
+    <author>Ravi Menon</author>
+    <price currency="INR">299</price>
+    <note><![CDATA[Signed copies <limited>]]></note>
+  </book>
+</catalog>
+`;
+const EXAMPLE_LOG = `2026-12-18T09:00:01Z INFO  server started on :8080
+2026-12-18T09:00:02Z INFO  connected to db
+2026-12-18T09:01:15Z WARN  slow request GET /api/orders took 1840 ms
+2026-12-18T09:02:03Z ERROR db timeout after 5000 ms
+2026-12-18T09:02:09Z ERROR db timeout after 5012 ms
+2026-12-18T09:02:20Z INFO  retrying db connection
+2026-12-18T09:03:41Z ERROR db timeout after 4998 ms
+2026-12-18T09:04:00Z ERROR request failed
+java.lang.IllegalStateException: order 1042 has no items
+    at shop.Orders.total(Orders.java:88)
+    at shop.Api.handle(Api.java:41)
+{"time":"2026-12-18T09:04:30Z","level":"warn","msg":"cache miss rate 41%"}
+[debug] cache size 812 entries
+2026-12-18T09:05:12Z INFO  user 17 signed in
+2026-12-18T09:05:13Z WARN  slow request GET /api/cart took 2210 ms
+2026-12-18T09:06:00Z INFO  health check ok
+`;
+const EXAMPLE_YAML = `# A small service config
+name: shop-api
+version: 1.10
+replicas: 3
+debug: no
+ports:
+  - 8080
+  - 9090
+base: &base
+  LOG_LEVEL: info
+  REGION: eu-west-1
+staging:
+  <<: *base
+  REGION: eu-central-1
+notes: |
+  Deployed every Friday.
+  Ask the platform team first.
+`;
 const EXAMPLE_ROWS = '[{"id":1,"name":"Asha","city":"Pune","team":{"name":"Web","lead":true}},{"id":2,"name":"Ravi, K","city":"Delhi","team":{"name":"Data","lead":false}},{"id":3,"name":"Meera","city":"Chennai","tags":["new","remote"]}]';
 const EXAMPLE_CSV = 'id,name,city,joined\n1,Asha,Pune,2024-03-01\n2,"Ravi, K",Delhi,2025-07-15\n3,Meera,Chennai,2026-01-10\n';
 const EXAMPLE_MD = '# Release notes\n\nVersion **4.5** adds six tools. See [all tools](https://devshire.in/tools).\n\n## What changed\n\n- [x] Regex tester\n- [x] Markdown preview\n  - Footnotes, alerts and nested lists[^1]\n- [ ] Something next\n\n| Tool | Runs in |\n|---|:--|\n| Hash | your browser |\n\n> [!TIP]\n> Nothing is uploaded.\n\n## Example\n\n```js\nconst id = crypto.randomUUID();\n```\n\n[^1]: Written the way GitHub shows them.\n';
@@ -2286,9 +3483,12 @@ try {
   root.dataset.ready = '';
 }
 
-// Phones show the tool list as a sideways strip; scroll it so the current tool is in view.
+// Phones show the tool list as a sideways strip; scroll only if the current tool is out of view (theme.js keeps the spot).
 const side = document.querySelector('.tl-side'), here = side?.querySelector('a.on');
-if (here && side.scrollWidth > side.clientWidth) side.scrollLeft += here.getBoundingClientRect().left - side.getBoundingClientRect().left - 16;
+if (here && side.scrollWidth > side.clientWidth) {
+  const a = here.getBoundingClientRect(), r = side.getBoundingClientRect();
+  if (a.left < r.left || a.right > r.right) side.scrollLeft += a.left - r.left - 16;
+}
 // Desktop: the list scrolls on its own; start with the current tool in view.
 // The list fills the window but stops above the footer, so the footer never pushes it and it never jumps.
 const fitSide = () => {

@@ -1,24 +1,20 @@
 // Loaded as a classic script in <head> so the theme is set before first paint.
-// A saved choice wins; otherwise follow the system and track its changes.
+// A saved choice wins; otherwise dark (5.2: dark is the default look, whatever the system says).
 (() => {
   const key = 'livetype:theme';
   const root = document.documentElement;
   root.classList.add('js'); // lets CSS hide the tool guide until tools.js has drawn the tool
-  const system = matchMedia('(prefers-color-scheme: dark)');
   let saved = null;
-  try { saved = localStorage.getItem(key); } catch { /* storage blocked: follow the system */ }
+  try { saved = localStorage.getItem(key); } catch { /* storage blocked: dark for this page */ }
 
   const apply = (theme) => {
     root.dataset.theme = theme;
+    // keep the phone's browser bar the same colour as the page
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = theme === 'dark' ? '#090c0a' : '#f7f6f2';
     const btn = document.getElementById('theme-toggle');
     if (btn) btn.setAttribute('aria-pressed', theme === 'dark');
   };
-  apply(saved || (system.matches ? 'dark' : 'light'));
-  // Printing reports a light system theme; ignore it so Download as PDF doesn't flip the page.
-  const printing = matchMedia('print');
-  const follow = () => { if (!saved && !printing.matches) apply(system.matches ? 'dark' : 'light'); };
-  system.addEventListener('change', follow);
-  addEventListener('afterprint', follow);
+  apply(saved || 'dark');
 
   addEventListener('DOMContentLoaded', () => {
     // (i) help popovers open on hover with a mouse; click/tap still toggles them.
@@ -33,7 +29,7 @@
     }
     quickSwitcher();
     recent();
-    document.querySelector('.tl-side a.on')?.scrollIntoView({ block: 'nearest' }); // the rail keeps the open tool in sight
+    keepRail();
     const btn = document.getElementById('theme-toggle');
     if (!btn) return;
     apply(root.dataset.theme);
@@ -46,6 +42,28 @@
 
   // ⌘K / Ctrl+K jumps to any tool. The list comes from the page's own tool links,
   // so it appears on pages that list the tools (home, /tools, tool pages).
+  // keepRail: the tool rail keeps its scroll spot from page to page, so it never jumps
+  // under the pointer; the open tool is only scrolled into view if that spot hides it.
+  function keepRail() {
+    const rail = document.querySelector('.tl-side');
+    if (!rail) return;
+    try {
+      const [top, left] = JSON.parse(sessionStorage.getItem('rail') || '[0,0]');
+      rail.scrollTop = top; rail.scrollLeft = left;
+    } catch { /* no saved spot */ }
+    const on = rail.querySelector('a.on');
+    if (on) {
+      const r = rail.getBoundingClientRect(), a = on.getBoundingClientRect();
+      if (a.top < r.top || a.bottom > r.bottom || a.left < r.left || a.right > r.right) {
+        rail.scrollTop += a.top < r.top ? a.top - r.top : Math.max(0, a.bottom - r.bottom);
+        rail.scrollLeft += a.left < r.left ? a.left - r.left : Math.max(0, a.right - r.right);
+      }
+    }
+    const save = () => { try { sessionStorage.setItem('rail', JSON.stringify([rail.scrollTop, rail.scrollLeft])); } catch { /* spot not kept */ } };
+    addEventListener('pagehide', save);
+    rail.addEventListener('click', save);
+  }
+
   function quickSwitcher() {
     // Tool lists on the page: the home and /tools directory, or the tool sidebar; then the footer's site links.
     const seen = new Set(), src = [];
