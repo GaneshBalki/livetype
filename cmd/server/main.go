@@ -50,12 +50,14 @@ func main() {
 		st, err := store.Open(octx, url)
 		cancel()
 		if err != nil {
-			log.Fatalf("database: %v", err)
+			// A database outage (or used-up quota) must not take the site down: keep sessions in memory.
+			log.Printf("database unavailable, sessions kept in memory only: %v", err)
+		} else {
+			defer st.Close()
+			mgr.UseStore(st)
+			go mgr.RunSaver(ctx, 2*time.Second)
+			log.Print("saving sessions to the database")
 		}
-		defer st.Close()
-		mgr.UseStore(st)
-		go mgr.RunSaver(ctx, 2*time.Second)
-		log.Print("saving sessions to the database")
 	} else {
 		log.Print("DATABASE_URL not set: sessions are lost on restart")
 	}
