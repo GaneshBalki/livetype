@@ -4,6 +4,27 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.0.0] - 2026-12-18
+
+### Added
+
+- New look across the whole site: a full-width layout and self-hosted IBM Plex fonts, with smooth page transitions and faster page loads.
+- Tools are sorted into five colour-coded groups (Data, Time and numbers, Code, Text, Security), each with its own colour and icon.
+- New Tools page: every tool, grouped and coloured, with no duplicate search bar.
+- New home page: a live demo surrounded by working tiles (Unix time, JWT, Base64, UUID, Colour, Cron). Each tile updates by itself and opens its tool.
+- Paste anything on the home page and it tells you which tool to use.
+- Progress ring in the top bar shows how many tools you have tried. It is kept only in this browser.
+- New search box (Ctrl+K or ⌘K): tools listed by group with icons, matches underlined, and arrow keys to move.
+
+### Changed
+
+- All buttons, inputs and menus now have square corners and matching heights.
+- Tool headers are calmer: a small tinted icon, no glow, a grey path line, so the tool gets your attention.
+
+### Fixed
+
+- Opening a host link without its key no longer stops the page with an error.
+
 ## [4.19.0] - 2026-12-15
 
 ### Added
@@ -13,10 +34,28 @@ All notable changes to LiveType are recorded here. The format follows
 ### Fixed
 
 - Tool pages use the whole window width, with no empty bands at the sides on wide screens.
+- The home page uses the whole window width, so big screens show no empty bands at the sides.
+- The header links (Tools, Diff checker, Live sessions) now line up with the logo and icons instead of sitting a little lower, with more room between them.
+- JWT Decoder: the two empty panes now show their messages on the same line.
 - The help, steps, questions and related tools under every tool now line up exactly (related tools fill the whole row) with the tool's left and right edges, including on Diff Checker.
 - Time Zone and Timestamp toolbars no longer show rows through them when you scroll.
 - No empty strip under the editor before the "Runs in your browser" line.
 - Markdown Preview uses the whole width: the contents list sits at the left, the text fills the rest, the list stays in view while you scroll, and a heading you click lands below the toolbar instead of under it.
+- Diff checker: removed two links to a merge page that does not exist yet (they led to a "not found" page).
+- Viewer page: the theme button sits at the right end of the top bar again, as on the host page.
+- Home page demo: the "You" name tag no longer covers the code, and Mei's pointer no longer gets cut off at the bottom of the window.
+
+### Changed
+
+- New design. The home page now puts the product first: a paste box and the live session demo side by side, then every tool in four plain lists (Data, Code, Encode, Text), then six short facts about live sessions. The demo opens mid-session so it is never empty, and the paste box shows example inputs being typed. On phones the tool list shows names only. The pill badge, the numbers strip, the grid background and the big dark banner are gone.
+- The tools page uses the same plain lists, with a simple title and search, and "Recently used" is now one line of links.
+- Tool pages have a smaller title, so the tool starts higher, and the guide below reads as a plain article: no boxes, plain numbered steps, and related tools as simple links.
+- One small footer on every page instead of the long list of links. Ctrl K / ⌘K search still finds every tool.
+- A calmer look everywhere: one typeface (no serif or italic headings), solid green instead of gradient text, labels in normal sentence case, no sparkle icons in empty panes, and no green glows.
+- The Diff checker matches the other tools: the same top bar with Tools and search, the tool list on the left, a plain title, and the two text boxes and the result run edge to edge inside the dark window instead of sitting in boxes of their own.
+- Much less text under each tool: one short paragraph, then "How to use it", "Questions and answers" and "More about" as rows you open with a click. The small "i" button next to the title is gone; its tips are now under "How to use it".
+- Home page is shorter and calmer: one line under the title, and the tools sit in one neat grid of names (their descriptions are on the Tools page).
+
 
 ## [4.18.0] - 2026-12-15
 

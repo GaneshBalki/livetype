@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 
@@ -114,6 +115,12 @@ func routes(mgr *room.Manager, wsh *ws.Handler, g *guard) *http.ServeMux {
 		w.Header().Set("Content-Type", "application/xml")
 		io.WriteString(w, sitemapXML())
 	})
+	// Hovering a link to another tool fetches that page early, so it opens at once (Chromium only).
+	// Only public pages are listed; live rooms (/h/, /v/) and the API are never prefetched.
+	mux.HandleFunc("GET /speculation.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/speculationrules+json")
+		io.WriteString(w, `{"prefetch":[{"where":{"or":[{"href_matches":"/"},{"href_matches":"/tools"},{"href_matches":"/tools/*"},{"href_matches":"/diff"},{"href_matches":"/privacy"}]},"eagerness":"moderate"}]}`)
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("POST /api/rooms", func(w http.ResponseWriter, r *http.Request) {
 		if !g.allowRoom(ws.ClientIP(r), time.Now()) {
@@ -148,6 +155,9 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Strict-Transport-Security", "max-age=31536000")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if !strings.HasPrefix(r.URL.Path, "/h/") && !strings.HasPrefix(r.URL.Path, "/v/") {
+			h.Set("Speculation-Rules", `"/speculation.json"`)
+		}
 		next.ServeHTTP(w, r)
 	})
 }

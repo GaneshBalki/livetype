@@ -41,7 +41,7 @@ func TestToolPagesGuideAndLD(t *testing.T) {
 				t.Fatalf("%s: question not shown on page: %q", tl.URL(), f.Q)
 			}
 		}
-		if !strings.Contains(body, `class="foot tl-foot"`) {
+		if !strings.Contains(body, `class="foot sfoot"`) {
 			t.Fatalf("%s: missing footer", tl.URL())
 		}
 	}

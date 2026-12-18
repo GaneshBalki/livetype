@@ -18,6 +18,7 @@ addEventListener('beforeunload', (e) => {
   if (!ended) e.preventDefault();
 });
 
+let expiryTimer; // declared before start()/end() run, so end() can clear it
 if (hostKey) start();
 else end('This host link is missing its key. Use the full link you were given.');
 
@@ -221,7 +222,6 @@ function end(reason) {
 }
 
 // "Ends in 23h 42m" plus Reset, which restarts the 24 h countdown (server caps at 7 days).
-let expiryTimer;
 function showExpiry({ at, max }) {
   const tick = () => {
     const min = Math.max(0, Math.round((at - Date.now()) / 60000));
