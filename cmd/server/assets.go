@@ -29,7 +29,9 @@ var (
 	// src="/js/x.js" or href="/img/favicon.svg?v=4" in HTML.
 	htmlRef = regexp.MustCompile(`((?:src|href)="/(?:css|js|img)/[\w.-]+)(?:\?v=\w+)?"`)
 	// from './x.js' and import('./x.js') between modules.
-	importRef        = regexp.MustCompile(`((?:from|import)\s*\(?\s*'\./[\w-]+\.js)'`)
+	importRef = regexp.MustCompile(`((?:from|import)\s*\(?\s*'\./[\w-]+\.js)'`)
+	// url(/css/x.woff2) in CSS, so self-hosted fonts are cached like everything else.
+	cssRef           = regexp.MustCompile(`(url\(/css/[\w.-]+)\)`)
 	assetTag, assets = loadAssets()
 )
 
@@ -54,6 +56,9 @@ func loadAssets() (string, map[string]asset) {
 	for p, b := range raw {
 		if strings.HasSuffix(p, ".js") {
 			b = importRef.ReplaceAll(b, []byte("$1?v="+tag+"'"))
+		}
+		if strings.HasSuffix(p, ".css") {
+			b = cssRef.ReplaceAll(b, []byte("$1?v="+tag+")"))
 		}
 		sum := sha256.Sum256(b)
 		out["/"+p] = asset{b, `"` + hex.EncodeToString(sum[:8]) + `"`}

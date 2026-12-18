@@ -22,6 +22,12 @@ func TestAssetTagging(t *testing.T) {
 	if !strings.Contains(home, `href="/css/style.css?v=`+assetTag+`"`) || !strings.Contains(home, `href="/img/favicon.svg?v=`+assetTag+`"`) {
 		t.Fatal("home page asset refs not tagged")
 	}
+	// index.html is hand-written: every tool needs a link in the tool list (⌘K reads that list too).
+	for _, tl := range tools {
+		if !strings.Contains(home, `<li><a href="`+tl.URL()+`">`) {
+			t.Errorf("home page tool list is missing %s", tl.URL())
+		}
+	}
 	js := get(serveAsset, "/js/tools.js").Body.String()
 	if untagged := regexp.MustCompile(`from '\./[\w-]+\.js'`).FindString(js); untagged != "" || !strings.Contains(js, "toolcore.js?v="+assetTag) {
 		t.Fatalf("module import not tagged: %q", untagged)
