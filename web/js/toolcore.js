@@ -5496,3 +5496,459 @@ export function hexParse(s) {
   if (!t || t.length % 2 || /[^0-9a-f]/i.test(t)) return null;
   return Uint8Array.from(t.match(/../g), (x) => parseInt(x, 16));
 }
+
+// ---- 5.5: CSS and HTML formatting, HTML to JSX, SVG optimizing, gradients and shadows, .gitignore, TOTP, text encryption ----
+
+// CSS: a small scanner that keeps strings, comments and url(...) intact.
+function cssTopSplit(t, ch) {
+  const parts = []; let depth = 0, q = '', start = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '\\') i++; else if (c === q) q = ''; continue; }
+    if (c === '"' || c === "'") q = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ch && !depth) { parts.push(t.slice(start, i)); start = i + 1; }
+  }
+  parts.push(t.slice(start));
+  return parts;
+}
+function cssDecl(t) {
+  if (t.startsWith('@') || t.startsWith('/*')) return t;
+  const p = cssTopSplit(t, ':');
+  if (p.length < 2) return t;
+  return `${p[0].trim()}: ${p.slice(1).join(':').trim()}`;
+}
+function cssSel(t, pad) {
+  if (t.startsWith('@')) return t;
+  return cssTopSplit(t, ',').map((x) => x.trim()).filter(Boolean).join(',\n' + pad);
+}
+export function cssFormat(src, indent = '  ') {
+  const out = []; let depth = 0, buf = '', paren = 0;
+  const pad = () => indent.repeat(depth);
+  const flush = (semi) => { const t = buf.trim(); buf = ''; if (t && t !== ';') out.push(pad() + cssDecl(t) + (semi && !t.endsWith(';') && !t.endsWith('*/') ? ';' : '')); };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && src[j] !== '\n') { if (src[j] === '\\') j++; j++; }
+      buf += src.slice(i, j + 1); i = j; continue;
+    }
+    if (c === '/' && src[i + 1] === '*') {
+      let j = src.indexOf('*/', i + 2); if (j < 0) j = src.length;
+      const com = src.slice(i, j + 2);
+      if (buf.trim()) buf += com; else out.push(pad() + com.trim());
+      i = j + 1; continue;
+    }
+    if (/\s/.test(c)) { if (buf && !buf.endsWith(' ')) buf += ' '; continue; }
+    if (c === '(') paren++; else if (c === ')') paren = Math.max(0, paren - 1);
+    if (paren) { buf += c; continue; }
+    if (c === '{') { const sel = buf.trim().replace(/\s+/g, ' '); buf = ''; out.push(pad() + cssSel(sel, pad()) + ' {'); depth++; continue; }
+    if (c === ';') { buf += ';'; flush(false); continue; }
+    if (c === '}') {
+      flush(true);
+      depth = Math.max(0, depth - 1);
+      if (out.length && out[out.length - 1].endsWith('{')) out[out.length - 1] += '}'; else out.push(pad() + '}');
+      if (!depth) out.push('');
+      continue;
+    }
+    buf += c;
+  }
+  flush(false);
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+export function cssMinify(src) {
+  let out = '', ws = false;
+  const NO_AFTER = '{};,>~:(!', NO_BEFORE = '{};,>~)!';
+  const put = (s) => { if (ws && out && !NO_AFTER.includes(out[out.length - 1]) && !NO_BEFORE.includes(s[0])) out += ' '; ws = false; out += s; };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && src[j] !== '\n') { if (src[j] === '\\') j++; j++; }
+      put(src.slice(i, j + 1)); i = j; continue;
+    }
+    if (c === '/' && src[i + 1] === '*') {
+      let j = src.indexOf('*/', i + 2); if (j < 0) j = src.length;
+      if (src[i + 2] === '!') put(src.slice(i, j + 2)); else ws = true; // /*! ... */ is a licence: keep it
+      i = j + 1; continue;
+    }
+    if (/\s/.test(c)) { ws = true; continue; }
+    if (c === '}' && out.endsWith(';')) out = out.slice(0, -1);
+    put(c);
+  }
+  return out.trim();
+}
+
+// HTML: a forgiving tokenizer (text, tags, comments, doctype). It only reads the markup, never runs it.
+const H_VOID = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
+const H_INLINE = new Set('a abbr b bdi bdo br button cite code data del dfn em i img input ins kbd label mark meter output progress q s samp select small span strong sub sup svg textarea time u var wbr'.split(' '));
+export function htmlTokens(src, raw = ['script', 'style', 'textarea', 'pre']) {
+  const toks = []; let i = 0;
+  const rawSet = new Set(raw);
+  while (i < src.length) {
+    if (src.startsWith('<!--', i)) {
+      let j = src.indexOf('-->', i + 4); j = j < 0 ? src.length : j + 3;
+      toks.push({ t: 'comment', v: src.slice(i + 4, Math.max(i + 4, j - 3)) }); i = j; continue;
+    }
+    if (src[i] === '<' && (src[i + 1] === '!' || src[i + 1] === '?')) {
+      let j = src.indexOf('>', i); j = j < 0 ? src.length : j + 1;
+      toks.push({ t: 'decl', v: src.slice(i, j) }); i = j; continue;
+    }
+    const close = /^<\/([A-Za-z][\w:.-]*)\s*>/.exec(src.slice(i, i + 200));
+    if (close) { toks.push({ t: 'close', name: close[1] }); i += close[0].length; continue; }
+    const open = /^<([A-Za-z][\w:.-]*)/.exec(src.slice(i, i + 200));
+    if (open) {
+      const name = open[1], attrs = []; let j = i + open[0].length, self = false;
+      while (j < src.length) {
+        while (/\s/.test(src[j] || '')) j++;
+        if (src[j] === '>') { j++; break; }
+        if (src.startsWith('/>', j)) { self = true; j += 2; break; }
+        if (j >= src.length) break;
+        const an = /^[^\s"'>/=]+/.exec(src.slice(j)) || [src[j]];
+        let a = an[0]; j += a.length;
+        while (/\s/.test(src[j] || '')) j++;
+        let v = null;
+        if (src[j] === '=') {
+          j++; while (/\s/.test(src[j] || '')) j++;
+          const q = src[j];
+          if (q === '"' || q === "'") { const e = src.indexOf(q, j + 1); const end = e < 0 ? src.length : e; v = src.slice(j + 1, end); j = end + 1; }
+          else { const m = /^[^\s>]*/.exec(src.slice(j))[0]; v = m.replace(/\/$/, ''); j += v.length; }
+        }
+        if (a !== '/') attrs.push([a, v]);
+      }
+      toks.push({ t: 'open', name, attrs, self });
+      i = j;
+      const low = name.toLowerCase();
+      if (rawSet.has(low) && !self) {
+        const re = new RegExp(`</${low}\\s*>`, 'i'); re.lastIndex = 0;
+        const m = re.exec(src.slice(i));
+        const end = m ? i + m.index : src.length;
+        if (end > i) toks.push({ t: 'raw', v: src.slice(i, end) });
+        if (m) { toks.push({ t: 'close', name }); i = end + m[0].length; } else i = end;
+      }
+      continue;
+    }
+    let j = i + 1;
+    while (j < src.length && !(src[j] === '<' && /[A-Za-z/!?]/.test(src[j + 1] || ''))) j++;
+    toks.push({ t: 'text', v: src.slice(i, j) }); i = j;
+  }
+  return toks;
+}
+const hAttr = ([a, v]) => (v === null ? a : `${a}=${v.includes('"') ? `'${v}'` : `"${v}"`}`);
+const hOpen = (k) => `<${k.name}${k.attrs.map((x) => ' ' + hAttr(x)).join('')}${k.self ? ' />' : '>'}`;
+const hIsBlock = (k) => !H_INLINE.has(k.name.toLowerCase());
+function hDedent(v, pad) {
+  const lines = v.replace(/^\s*\n/, '').replace(/\s+$/, '').split('\n');
+  const min = Math.min(...lines.filter((l) => l.trim()).map((l) => /^\s*/.exec(l)[0].length));
+  return lines.map((l) => (l.trim() ? pad + l.slice(min) : '')).join('\n');
+}
+export function htmlFormat(src, indent = '  ', width = 100) {
+  const toks = htmlTokens(src), out = []; let depth = 0, line = '', openAt = -1;
+  const pad = () => indent.repeat(depth);
+  const flush = () => { const t = line.trim(); line = ''; if (t) { out.push(pad() + t); openAt = -1; } };
+  for (let n = 0; n < toks.length; n++) {
+    const k = toks[n];
+    if (k.t === 'text') { line += k.v.replace(/\s+/g, ' '); continue; }
+    if (k.t === 'comment' || k.t === 'decl') { flush(); out.push(pad() + (k.t === 'comment' ? `<!--${k.v}-->` : k.v)); openAt = -1; continue; }
+    if (k.t === 'raw') {
+      const low = (toks[n - 1]?.name || '').toLowerCase();
+      if (low === 'textarea') { line += k.v; continue; }
+      if (low === 'pre') { out[out.length - 1] += k.v; openAt = -2; continue; }
+      if (k.v.trim()) { out.push(hDedent(k.v, pad())); openAt = -1; }
+      continue;
+    }
+    const low = k.name.toLowerCase();
+    if (k.t === 'open') {
+      if (!hIsBlock(k)) { line += hOpen(k); continue; }
+      flush(); out.push(pad() + hOpen(k));
+      if (!k.self && !H_VOID.has(low)) { depth++; openAt = out.length - 1; } else openAt = -1;
+      continue;
+    }
+    // close
+    if (!hIsBlock(k)) { line += `</${k.name}>`; continue; }
+    const t = line.trim();
+    if (openAt === -2) { out[out.length - 1] += `</${k.name}>`; depth = Math.max(0, depth - 1); openAt = -1; continue; }
+    if (openAt === out.length - 1 && (out[openAt] + t).length + k.name.length + 3 <= width) {
+      out[openAt] += t + `</${k.name}>`; line = ''; depth = Math.max(0, depth - 1); openAt = -1; continue;
+    }
+    flush(); depth = Math.max(0, depth - 1); out.push(pad() + `</${k.name}>`); openAt = -1;
+  }
+  flush();
+  return out.join('\n') + '\n';
+}
+export function htmlMinify(src) {
+  const toks = htmlTokens(src); let out = '';
+  const blockish = (k) => !k || k.t === 'comment' || k.t === 'decl' || ((k.t === 'open' || k.t === 'close') && hIsBlock(k));
+  toks.forEach((k, n) => {
+    if (k.t === 'comment') { if (/^\[if|^\s*\[endif/.test(k.v)) out += `<!--${k.v}-->`; return; }
+    if (k.t === 'decl') { out += k.v; return; }
+    if (k.t === 'raw') { const low = (toks[n - 1]?.name || '').toLowerCase(); out += low === 'pre' || low === 'textarea' ? k.v : k.v.trim(); return; }
+    if (k.t === 'text') {
+      if (!k.v.trim()) { if (!blockish(toks[n - 1]) && !blockish(toks[n + 1])) out += ' '; return; }
+      let v = k.v.replace(/\s+/g, ' ');
+      if (blockish(toks[n - 1])) v = v.replace(/^ /, '');
+      if (blockish(toks[n + 1])) v = v.replace(/ $/, '');
+      out += v; return;
+    }
+    out += k.t === 'open' ? hOpen(k).replace(' />', '/>') : `</${k.name}>`;
+  });
+  return out.trim();
+}
+
+// HTML to JSX: rename attributes, turn style into an object, close void tags, wrap many roots in a fragment.
+const JSX_ATTRS = Object.fromEntries(('acceptCharset accessKey allowFullScreen autoCapitalize autoComplete autoFocus autoPlay cellPadding cellSpacing charSet ' +
+  'className colSpan contentEditable crossOrigin dateTime encType formAction formMethod formNoValidate formTarget frameBorder ' +
+  'hrefLang htmlFor httpEquiv inputMode itemProp maxLength minLength noValidate playsInline readOnly referrerPolicy rowSpan ' +
+  'spellCheck srcDoc srcLang srcSet tabIndex useMap marginHeight marginWidth enterKeyHint fetchPriority viewBox preserveAspectRatio ' +
+  'gradientUnits gradientTransform patternUnits patternContentUnits patternTransform clipPathUnits maskUnits maskContentUnits ' +
+  'markerWidth markerHeight markerUnits refX refY stdDeviation baseFrequency numOctaves textLength lengthAdjust startOffset ' +
+  'spreadMethod filterUnits primitiveUnits tableValues kernelMatrix diffuseConstant specularExponent specularConstant surfaceScale pathLength').split(' ')
+  .map((a) => [a.toLowerCase(), a]));
+Object.assign(JSX_ATTRS, { class: 'className', for: 'htmlFor', 'accept-charset': 'acceptCharset', 'http-equiv': 'httpEquiv' });
+const camel = (s) => s.replace(/[-:]([a-z])/g, (_, c) => c.toUpperCase());
+function jsxAttrName(a) {
+  const low = a.toLowerCase();
+  if (JSX_ATTRS[low]) return JSX_ATTRS[low];
+  if (/^(data|aria)-/.test(low)) return low;
+  if (/^on[a-z]+$/.test(low)) return 'on' + low[2].toUpperCase() + low.slice(3);
+  return /[-:]/.test(a) ? camel(low) : a;
+}
+const jsStr = (s) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+export function cssToObject(style) {
+  const parts = cssTopSplit(style, ';').map((x) => x.trim()).filter(Boolean);
+  const items = parts.map((p) => {
+    const kv = cssTopSplit(p, ':'); if (kv.length < 2) return null;
+    const k = kv[0].trim(), v = kv.slice(1).join(':').trim();
+    const key = k.startsWith('--') ? jsStr(k) : camel(k.toLowerCase().replace(/^-ms-/, 'ms-'));
+    return `${key}: ${/^-?\d+(\.\d+)?$/.test(v) ? v : jsStr(v)}`;
+  }).filter(Boolean);
+  return `{{ ${items.join(', ')} }}`;
+}
+export function htmlToJsx(src, { component = '', props = false } = {}) {
+  const toks = htmlTokens(src, ['script', 'style']).filter((k) => !(k.t === 'decl'));
+  let roots = 0, depth = 0, out = '';
+  const notes = new Set();
+  toks.forEach((k, n) => {
+    if (k.t === 'text') { if (!depth && k.v.trim()) roots++; out += k.v.replace(/[{}]/g, (c) => `{'${c}'}`); return; }
+    if (k.t === 'comment') { if (!depth) roots++; out += `{/*${k.v.replace(/\*\//g, '* /')}*/}`; return; }
+    if (k.t === 'raw') { out += '{`' + k.v.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${') + '`}'; return; }
+    if (k.t === 'close') { depth = Math.max(0, depth - 1); if (!H_VOID.has(k.name.toLowerCase())) out += `</${k.name}>`; return; }
+    const low = k.name.toLowerCase(), formy = ['input', 'textarea', 'select'].includes(low);
+    if (!depth) roots++;
+    const attrs = k.attrs.map(([a, v]) => {
+      let name = jsxAttrName(a);
+      if (formy && name === 'value') name = 'defaultValue';
+      if (formy && name === 'checked') name = 'defaultChecked';
+      if (v === null) return name;
+      if (name === 'style') return `style=${cssToObject(v)}`;
+      if (/^on[A-Z]/.test(name)) { notes.add('Inline event handlers became arrow functions: check what they use.'); return `${name}={() => { ${v.trim().replace(/;$/, '')}; }}`; }
+      return `${name}=${v.includes('"') ? `{${jsStr(v)}}` : `"${v}"`}`;
+    });
+    if (!depth && props && low === 'svg') attrs.push('{...props}');
+    const self = k.self || H_VOID.has(low);
+    out += `<${k.name}${attrs.map((a) => ' ' + a).join('')}${self ? ' />' : '>'}`;
+    if (!self) depth++;
+    if (low === 'script') notes.add('React does not run <script> tags it renders: load scripts another way.');
+  });
+  let jsx = out.trim();
+  if (roots > 1) { jsx = `<>\n  ${jsx.replace(/\n/g, '\n  ')}\n</>`; notes.add('There is more than one top element, so they are wrapped in <></>.'); }
+  if (component) {
+    const name = component.replace(/[-_\s]+(\w)/g, (_, c) => c.toUpperCase()).replace(/[^\w$]/g, '').replace(/^\d/, '_$&').replace(/^./, (c) => c.toUpperCase()) || 'Component';
+    jsx = `export default function ${name}(${props ? 'props' : ''}) {\n  return (\n    ${jsx.replace(/\n/g, '\n    ')}\n  );\n}\n`;
+  }
+  return { jsx, notes: [...notes] };
+}
+
+// SVG: drop editor leftovers, comments, scripts and handlers, unused ids; round numbers; self-close empty tags.
+const SVG_EDITOR = /^(inkscape|sodipodi|sketch|serif|figma|adobe|i|x|graph|a)$/;
+const SVG_NUM_ATTRS = new Set('d points viewBox x y x1 y1 x2 y2 cx cy r rx ry width height transform stroke-width offset fx fy dx dy'.split(' '));
+const svgRound = (s, p) => s.replace(/-?(\d+\.\d+|\.\d+)(?![\d.]*e)/gi, (m) => {
+  let r = String(+(+m).toFixed(p));
+  if (r.startsWith('0.')) r = r.slice(1); else if (r.startsWith('-0.')) r = '-' + r.slice(2);
+  return r === '-0' ? '0' : r;
+});
+export function svgOptimize(src, precision = 2) {
+  const toks = htmlTokens(src, ['script', 'style']);
+  if (!toks.some((k) => k.t === 'open' && k.name.toLowerCase() === 'svg')) return { error: 'This has no <svg> tag. Paste the whole SVG file.' };
+  const refs = new Set();
+  for (const k of toks) {
+    const vals = k.t === 'open' ? k.attrs.map((a) => a[1] || '') : k.t === 'raw' ? [k.v] : [];
+    for (const v of vals) for (const m of v.matchAll(/#([\w.:-]+)/g)) refs.add(m[1]);
+  }
+  const usesXlink = toks.some((k) => k.t === 'open' && k.attrs.some(([a]) => a.startsWith('xlink:')));
+  const removed = { comments: 0, editor: 0, scripts: 0, handlers: 0, ids: 0 };
+  let out = '', skip = 0, skipName = '', lastOpen = -1, lastOpenName = '';
+  for (let n = 0; n < toks.length; n++) {
+    const k = toks[n];
+    if (skip) {
+      if (k.t === 'open' && k.name === skipName && !k.self) skip++;
+      else if (k.t === 'close' && k.name === skipName) skip--;
+      continue;
+    }
+    if (k.t === 'comment') { removed.comments++; continue; }
+    if (k.t === 'decl') continue;
+    if (k.t === 'text') { if (k.v.trim()) { out += k.v.replace(/\s+/g, ' '); lastOpen = -1; } continue; }
+    if (k.t === 'raw') { if (k.v.trim()) { out += k.v.trim().replace(/\s+/g, ' '); lastOpen = -1; } continue; }
+    const low = k.name.toLowerCase(), pre = low.includes(':') ? low.split(':')[0] : '';
+    if (k.t === 'open') {
+      const drop = low === 'script' ? 'scripts' : low === 'metadata' || (pre && SVG_EDITOR.test(pre)) ? 'editor' : '';
+      if (drop) { removed[drop]++; if (!k.self) { skip = 1; skipName = k.name; } continue; }
+      const attrs = [];
+      for (const [a, v] of k.attrs) {
+        const al = a.toLowerCase(), ap = al.includes(':') ? al.split(':')[0] : '';
+        if (/^on/.test(al)) { removed.handlers++; continue; }
+        if ((ap === 'xmlns' && SVG_EDITOR.test(al.split(':')[1])) || (ap && ap !== 'xmlns' && ap !== 'xlink' && ap !== 'xml' && SVG_EDITOR.test(ap))) { removed.editor++; continue; }
+        if (al === 'xmlns:xlink' && !usesXlink) continue;
+        if (al === 'version' || al === 'enable-background' || al === 'data-name') continue;
+        if (al === 'id' && !refs.has(v)) { removed.ids++; continue; }
+        if (/^(href|xlink:href)$/.test(al) && /^\s*javascript:/i.test(v || '')) { removed.handlers++; continue; }
+        let val = v;
+        if (val !== null && SVG_NUM_ATTRS.has(a)) {
+          val = svgRound(val.trim().replace(/\s+/g, ' '), precision);
+          if (a === 'd') val = val.replace(/\s*,\s*/g, ' ').replace(/\s*([a-zA-Z])\s*/g, '$1').replace(/ (-)/g, '$1');
+        }
+        attrs.push([a, val]);
+      }
+      const tag = hOpen({ name: k.name, attrs, self: k.self }).replace(' />', '/>');
+      out += tag;
+      if (k.self) lastOpen = -1; else { lastOpen = out.length; lastOpenName = k.name; }
+      continue;
+    }
+    if (lastOpen === out.length && lastOpenName === k.name) out = out.slice(0, -1) + '/>';
+    else out += `</${k.name}>`;
+    lastOpen = -1;
+  }
+  let prev;
+  do { prev = out; out = out.replace(/<(g|defs)\/>/g, '').replace(/<(g|defs)>\s*<\/\1>/g, ''); } while (out !== prev);
+  return { svg: out.trim(), removed };
+}
+export function svgDataUri(svg) {
+  const s = svg.replace(/\s+/g, ' ').trim().replace(/[%#<>{}|\\^`[\]]/g, encodeURIComponent);
+  return 'data:image/svg+xml,' + (s.includes("'") ? s.replace(/"/g, '%22') : s.replace(/"/g, "'"));
+}
+
+// Gradients and shadows.
+export function cssGradient({ type = 'linear', angle = 135, stops = [] }) {
+  const list = [...stops].sort((a, b) => a.at - b.at).map((s) => `${s.color} ${Math.round(s.at)}%`).join(', ');
+  if (type === 'radial') return `radial-gradient(circle, ${list})`;
+  if (type === 'conic') return `conic-gradient(from ${angle}deg, ${list})`;
+  return `linear-gradient(${angle}deg, ${list})`;
+}
+const px = (n) => (+n ? `${+n}px` : '0');
+export function cssShadow(layers) {
+  return layers.map((l) => `${l.inset ? 'inset ' : ''}${px(l.x)} ${px(l.y)} ${px(l.blur)}${+l.spread ? ' ' + px(l.spread) : ''} ${l.color}`).join(', ') || 'none';
+}
+export function hexAlpha(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return a >= 1 ? hex : `rgb(${n >> 16} ${(n >> 8) & 255} ${n & 255} / ${+(+a).toFixed(2)})`;
+}
+
+// .gitignore: our own short templates. Groups: lang, fw (frameworks and tools), os, editor.
+export const GITIGNORE = {
+  node: ['Node', 'lang', 'node_modules/\nnpm-debug.log*\nyarn-debug.log*\nyarn-error.log*\npnpm-debug.log*\n.npm/\n.pnpm-store/\n.yarn/cache/\n*.tsbuildinfo\ncoverage/\ndist/\nbuild/'],
+  python: ['Python', 'lang', '__pycache__/\n*.py[cod]\n*.egg-info/\n.eggs/\nbuild/\ndist/\n.venv/\nvenv/\n.pytest_cache/\n.mypy_cache/\n.ruff_cache/\n.coverage\nhtmlcov/\n.ipynb_checkpoints/'],
+  go: ['Go', 'lang', '*.exe\n*.test\n*.out\n/bin/\ncoverage.txt\ngo.work.sum'],
+  rust: ['Rust', 'lang', '/target/\n**/*.rs.bk\n*.pdb'],
+  java: ['Java', 'lang', '*.class\n*.jar\n*.war\n*.ear\nhs_err_pid*\ntarget/\n.gradle/\nbuild/\n!gradle/wrapper/gradle-wrapper.jar\nout/'],
+  dotnet: ['.NET / C#', 'lang', 'bin/\nobj/\n*.user\n*.suo\n.vs/\nTestResults/\n*.nupkg\nartifacts/'],
+  php: ['PHP', 'lang', '/vendor/\ncomposer.phar\n.phpunit.result.cache\n.php-cs-fixer.cache'],
+  ruby: ['Ruby', 'lang', '*.gem\n/.bundle/\n/vendor/bundle/\n/log/*\n/tmp/*\n/coverage/\n.byebug_history'],
+  swift: ['Swift / Xcode', 'lang', 'xcuserdata/\nDerivedData/\n*.xcuserstate\n.build/\n.swiftpm/\nPods/\n*.ipa\n*.dSYM.zip'],
+  dart: ['Dart / Flutter', 'lang', '.dart_tool/\n.packages\nbuild/\n.flutter-plugins\n.flutter-plugins-dependencies\n*.iml'],
+  next: ['Next.js', 'fw', '.next/\nout/\nnext-env.d.ts\n.vercel/'],
+  vite: ['Vite', 'fw', 'dist/\ndist-ssr/\n*.local\n.vite/'],
+  nuxt: ['Nuxt', 'fw', '.nuxt/\n.output/\n.nitro/\n.cache/'],
+  django: ['Django', 'fw', '*.log\nlocal_settings.py\ndb.sqlite3\ndb.sqlite3-journal\nmedia/\nstaticfiles/'],
+  rails: ['Rails', 'fw', '/log/*\n/tmp/*\n/storage/*\n/public/assets\n/public/packs\n/config/master.key\n/node_modules/'],
+  laravel: ['Laravel', 'fw', '/vendor/\n/node_modules/\n/public/hot\n/public/storage\n/storage/*.key\n.phpunit.cache/'],
+  android: ['Android', 'fw', '*.apk\n*.aab\n.gradle/\n/local.properties\n/build/\n/captures/\n.externalNativeBuild/\n.cxx/\n*.keystore\n*.jks'],
+  terraform: ['Terraform', 'fw', '.terraform/\n*.tfstate\n*.tfstate.*\ncrash.log\n*.tfvars\n*.tfvars.json\noverride.tf\noverride.tf.json\n.terraform.tfstate.lock.info'],
+  docker: ['Docker', 'fw', '.docker/\ndocker-compose.override.yml'],
+  env: ['Env and secrets', 'fw', '.env\n.env.*\n!.env.example\n*.pem\n*.key\nsecrets.json'],
+  logs: ['Logs and temp', 'fw', '*.log\nlogs/\n*.tmp\n*.temp\n*.swp\n*.bak\ntmp/'],
+  macos: ['macOS', 'os', '.DS_Store\n.AppleDouble\n.LSOverride\n._*\n.Spotlight-V100\n.Trashes'],
+  windows: ['Windows', 'os', 'Thumbs.db\nehthumbs.db\nDesktop.ini\n$RECYCLE.BIN/\n*.lnk'],
+  linux: ['Linux', 'os', '*~\n.fuse_hidden*\n.directory\n.Trash-*\n.nfs*'],
+  vscode: ['VS Code', 'editor', '.vscode/*\n!.vscode/settings.json\n!.vscode/tasks.json\n!.vscode/launch.json\n!.vscode/extensions.json\n*.code-workspace\n.history/'],
+  jetbrains: ['JetBrains', 'editor', '.idea/\n*.iml\n*.ipr\n*.iws\nout/'],
+  vim: ['Vim', 'editor', '[._]*.s[a-v][a-z]\n[._]*.sw[a-p]\nSession.vim\n.netrwhist\ntags'],
+};
+export function gitignoreBuild(keys) {
+  const seen = new Set(), parts = [];
+  for (const k of keys) {
+    const g = GITIGNORE[k]; if (!g) continue;
+    const lines = g[2].split('\n').filter((l) => !seen.has(l));
+    lines.forEach((l) => seen.add(l));
+    if (lines.length) parts.push(`# ${g[0]}\n${lines.join('\n')}`);
+  }
+  return parts.length ? parts.join('\n\n') + '\n' : '';
+}
+
+// TOTP / HOTP (RFC 4226, RFC 6238) with WebCrypto.
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+export function base32Decode(s) {
+  const t = s.toUpperCase().replace(/[\s=-]/g, '');
+  if (!t) throw new Error('The secret is empty.');
+  if (/[^A-Z2-7]/.test(t)) throw new Error('A secret uses only the letters A–Z and the digits 2–7 (Base32).');
+  const out = []; let bits = 0, val = 0;
+  for (const c of t) { val = (val << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
+  return new Uint8Array(out);
+}
+export function base32Encode(bytes) {
+  let out = '', bits = 0, val = 0;
+  for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits) out += B32[(val << (5 - bits)) & 31];
+  return out;
+}
+export async function hotp(key, counter, digits = 6, algo = 'SHA-1') {
+  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: algo }, false, ['sign']);
+  const msg = new DataView(new ArrayBuffer(8));
+  msg.setUint32(0, Math.floor(counter / 2 ** 32)); msg.setUint32(4, counter >>> 0);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', k, msg.buffer));
+  const o = mac[mac.length - 1] & 15;
+  const bin = ((mac[o] & 127) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3];
+  return String(bin % 10 ** digits).padStart(digits, '0');
+}
+export function otpauthParse(uri) {
+  let u; try { u = new URL(uri.trim()); } catch { return { error: 'This is not a valid otpauth:// link.' }; }
+  if (u.protocol !== 'otpauth:') return { error: 'The link should start with otpauth://' };
+  if (u.host.toLowerCase() !== 'totp') return { error: 'Only time-based codes (otpauth://totp/...) are supported.' };
+  const label = decodeURIComponent(u.pathname.replace(/^\//, '')), p = u.searchParams;
+  const [li, la] = label.includes(':') ? label.split(/:(.*)/s) : ['', label];
+  const algo = (p.get('algorithm') || 'SHA1').toUpperCase().replace(/^SHA(\d)/, 'SHA-$1');
+  return { secret: p.get('secret') || '', issuer: p.get('issuer') || li.trim(), account: (la || '').trim(),
+    digits: +(p.get('digits') || 6), period: +(p.get('period') || 30), algo: ['SHA-1', 'SHA-256', 'SHA-512'].includes(algo) ? algo : 'SHA-1' };
+}
+export function otpauthUri({ secret, issuer = '', account = '', digits = 6, period = 30, algo = 'SHA-1' }) {
+  const label = encodeURIComponent(issuer ? `${issuer}:${account || 'user'}` : account || 'user').replace(/%3A/g, ':');
+  const p = new URLSearchParams({ secret: secret.replace(/[\s=]/g, '').toUpperCase() });
+  if (issuer) p.set('issuer', issuer);
+  if (algo !== 'SHA-1') p.set('algorithm', algo.replace('-', ''));
+  if (+digits !== 6) p.set('digits', digits);
+  if (+period !== 30) p.set('period', period);
+  return `otpauth://totp/${label}?${p}`;
+}
+
+// Text encryption: AES-256-GCM with a key from PBKDF2-SHA-256 (600,000 rounds).
+// Output is Base64 of: version byte 1, 16-byte salt, 12-byte IV, ciphertext with its 16-byte tag.
+export const ENC_ROUNDS = 600000;
+async function encKey(pass, salt, rounds, use) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: rounds, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, [use]);
+}
+export async function aesEncrypt(text, pass, rounds = ENC_ROUNDS) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await encKey(pass, salt, rounds, 'encrypt'), new TextEncoder().encode(text)));
+  const all = new Uint8Array(29 + ct.length);
+  all[0] = 1; all.set(salt, 1); all.set(iv, 17); all.set(ct, 29);
+  return bytesB64(all);
+}
+export async function aesDecrypt(b64, pass, rounds = ENC_ROUNDS) {
+  let all; try { all = b64bytes(b64); } catch { throw new Error('This is not text encrypted here: it is not Base64.'); }
+  if (all[0] !== 1 || all.length < 45) throw new Error('This is not text encrypted here, or it was cut short.');
+  try {
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(17, 29) }, await encKey(pass, all.slice(1, 17), rounds, 'decrypt'), all.slice(29));
+    return new TextDecoder().decode(pt);
+  } catch { throw new Error('Wrong password, or the encrypted text was changed.'); }
+}

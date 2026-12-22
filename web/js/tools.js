@@ -3,7 +3,7 @@
 // "Share live", which starts a normal session.
 import { $, toast, copy, save as saveFile, startLive } from './common.js';
 import { codeView, paint, codeHtml, highlight, langOf, LANGS } from './code.js';
-import { parseBytes, byteSizes, humanBytes, sshKeygen, certsFromText, certWarnings, jwtSign, jsonFormat, jsonParse, jsonText, jsonDiff, jsonPatch, jsonLines, jsonView, jsonRepair, errorSnippet, pathJoin, cronParse, cronNext, cronAs, CRON_DIALECTS, jsonToCsv, csvToJson, csvRows, b64encode, b64bytes, bytesB64, dataUri, b64notes, sniff, hexDump, bytesText, urlEncode, urlDecode, urlParts, urlLayers, urlWithParams, URL_STYLES, jwtDecode, jwtVerify, jwtWarnings, JWT_CLAIMS, parseTime, relative, timeFormats, timeFinds, timeAnnotate, zoneStamp, regexRun, regexExplain, regexPort, regexCode, regexPaste, packLink, unpackLink, CASES, convertCase, textStats, mdToHtml, HASHES, CHECKSUMS, hashBytes, hmacHex, keyBytes, hashHex, hexToB64, uuid7, uuidInfo, uuid5, UUID_NS, ulid, uuidToUlid, ulidToUuid, parseRequest, redactReq, CURL_LANGS, sqlFormat, sqlCheck, SQL_DIALECTS, openTool, password, passwordStrength, passphrase, passphraseStrength, pin, pinStrength, PW_SETS, contrast, colorRead, colorInfo, colorShades, blend, jsonToTs, baseParse, baseFormat, intBits, floatBits, floatFromBits, FLOATS, tzValid, tzFind, tzOption, tzCity, tzName, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, tzSearchNames, TZ_ALSO, tzNextChange, tzBest, gcalUrl, outlookUrl, icsEvent, yamlParse, yamlDump, subnetInfo, subnetSplit, chmodParse, chmodInfo, htmlEncode, htmlEntityCount, HTML_COMMON, ESCAPES, unescapeString, HTTP_CLASS, httpFind, jsonPath, jsonSchemaCheck, jsonSchemaInfer, composeCheck, envParse, envAs, tomlParse, tomlDump, xmlParse, xmlFormat, xmlToJson, logAnalyze, qrEncode, qrSvg, wifiQr, bcryptHash, bcryptInfo, bcryptVerify, CODE_LANGS, jsonToCode, LINE_SORTS, linesRun, FAKE_TYPES, fakeSpec, fakeRows, fakeAs, HIDDEN_KINDS, hiddenScan, hiddenParts, hiddenClean, contrastFix, hex6, uaParse, uaLine, svParse, svText, svCompare, svRange, svSatisfies, svExplain, mdTable, mdRows, csvFromRows, cssLen, cssAll, cssClamp, HEX_FORMATS, hexAs, hexParse } from './toolcore.js';
+import { parseBytes, byteSizes, humanBytes, sshKeygen, certsFromText, certWarnings, jwtSign, jsonFormat, jsonParse, jsonText, jsonDiff, jsonPatch, jsonLines, jsonView, jsonRepair, errorSnippet, pathJoin, cronParse, cronNext, cronAs, CRON_DIALECTS, jsonToCsv, csvToJson, csvRows, b64encode, b64bytes, bytesB64, dataUri, b64notes, sniff, hexDump, bytesText, urlEncode, urlDecode, urlParts, urlLayers, urlWithParams, URL_STYLES, jwtDecode, jwtVerify, jwtWarnings, JWT_CLAIMS, parseTime, relative, timeFormats, timeFinds, timeAnnotate, zoneStamp, regexRun, regexExplain, regexPort, regexCode, regexPaste, packLink, unpackLink, CASES, convertCase, textStats, mdToHtml, HASHES, CHECKSUMS, hashBytes, hmacHex, keyBytes, hashHex, hexToB64, uuid7, uuidInfo, uuid5, UUID_NS, ulid, uuidToUlid, ulidToUuid, parseRequest, redactReq, CURL_LANGS, sqlFormat, sqlCheck, SQL_DIALECTS, openTool, password, passwordStrength, passphrase, passphraseStrength, pin, pinStrength, PW_SETS, contrast, colorRead, colorInfo, colorShades, blend, jsonToTs, baseParse, baseFormat, intBits, floatBits, floatFromBits, FLOATS, tzValid, tzFind, tzOption, tzCity, tzName, tzLocal, tzOffset, tzToUtc, tzOffsetText, tzDiffText, tzPlanner, tzRanges, tzAbbr, tzSearchNames, TZ_ALSO, tzNextChange, tzBest, gcalUrl, outlookUrl, icsEvent, yamlParse, yamlDump, subnetInfo, subnetSplit, chmodParse, chmodInfo, htmlEncode, htmlEntityCount, HTML_COMMON, ESCAPES, unescapeString, HTTP_CLASS, httpFind, jsonPath, jsonSchemaCheck, jsonSchemaInfer, composeCheck, envParse, envAs, tomlParse, tomlDump, xmlParse, xmlFormat, xmlToJson, logAnalyze, qrEncode, qrSvg, wifiQr, bcryptHash, bcryptInfo, bcryptVerify, CODE_LANGS, jsonToCode, LINE_SORTS, linesRun, FAKE_TYPES, fakeSpec, fakeRows, fakeAs, HIDDEN_KINDS, hiddenScan, hiddenParts, hiddenClean, contrastFix, hex6, uaParse, uaLine, svParse, svText, svCompare, svRange, svSatisfies, svExplain, mdTable, mdRows, csvFromRows, cssLen, cssAll, cssClamp, HEX_FORMATS, hexAs, hexParse, cssFormat, cssMinify, htmlFormat, htmlMinify, htmlToJsx, svgOptimize, svgDataUri, cssGradient, cssShadow, hexAlpha, GITIGNORE, gitignoreBuild, base32Decode, base32Encode, hotp, otpauthParse, otpauthUri, aesEncrypt, aesDecrypt } from './toolcore.js';
 
 const root = $('tool');
 const id = root.dataset.tool;
@@ -403,7 +403,7 @@ function jsonTree(value, onPick, openAll = false) {
 // ---- saved state (per tab) ----
 // Tokens, hash input and Base64 text often hold secrets (and a certificate box may get a private key
 // pasted by mistake): keep only their settings, never the text.
-const keep = (s) => { if (!['jwt', 'hash', 'base64', 'certificate', 'env', 'bcrypt'].includes(id)) return s; const { text, ...rest } = s; return rest; };
+const keep = (s) => { if (!['jwt', 'hash', 'base64', 'certificate', 'env', 'bcrypt', 'encrypt', 'totp'].includes(id)) return s; const { text, ...rest } = s; return rest; };
 const saved = (() => { try { return keep(JSON.parse(sessionStorage.getItem(KEY)) || {}); } catch { return {}; } })();
 const save = (s) => { try { sessionStorage.setItem(KEY, JSON.stringify(keep(s))); } catch { /* full or blocked */ } };
 const debounce = (fn, ms = 150) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
@@ -421,6 +421,45 @@ function fieldIn(label, value, cls = '') {
   i.setAttribute('aria-label', label); i.setAttribute('autocomplete', 'off');
   return [i, h('label', 'tl-field-wrap', h('span', 'tl-box-title', label), i)];
 }
+
+// sizeStat: "1.2 KB → 840 B (30% smaller)".
+const sizeStat = (a, b) => {
+  const x = new TextEncoder().encode(a).length, y = new TextEncoder().encode(b).length;
+  const d = x ? Math.round((1 - y / x) * 100) : 0;
+  return `${humanBytes(x)} → ${humanBytes(y)}${d > 0 ? ` (${d}% smaller)` : d < 0 ? ` (${-d}% larger)` : ''}`;
+};
+const randHex = () => '#' + [...crypto.getRandomValues(new Uint8Array(3))].map((b) => b.toString(16).padStart(2, '0')).join('');
+// svgPreview: rebuilds a pasted SVG from an allowlist of drawing elements and attributes, so no script,
+// handler, outside link or foreign HTML gets in. Inline styles become presentation attributes (CSP).
+const SVG_OK = new Set('svg g path rect circle ellipse line polyline polygon text tspan defs lineargradient radialgradient stop clippath mask pattern use symbol title marker'.split(' '));
+const SVG_PRES = new Set('fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset stroke-miterlimit opacity stop-color stop-opacity font-size font-family font-weight text-anchor dominant-baseline display visibility transform clip-rule'.split(' '));
+function svgPreview(text) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'svg') return null;
+  const NS = 'http://www.w3.org/2000/svg';
+  const safe = (v) => !/url\(\s*['"]?\s*(?!#)/i.test(v) && !/javascript:/i.test(v);
+  const copy = (el) => {
+    if (el.namespaceURI !== NS || !SVG_OK.has(el.localName.toLowerCase())) return null;
+    const n = document.createElementNS(NS, el.localName);
+    for (const a of el.attributes) {
+      const an = a.name.toLowerCase();
+      if (an.startsWith('on') || an.includes(':') && an !== 'xlink:href') continue;
+      if (an === 'href' || an === 'xlink:href') { if (/^#[\w.-]+$/.test(a.value)) n.setAttribute('href', a.value); continue; }
+      if (an === 'style') { for (const d of a.value.split(';')) { const [k, ...v] = d.split(':'); const kk = (k || '').trim().toLowerCase(), vv = v.join(':').trim(); if (SVG_PRES.has(kk) && safe(vv)) n.setAttribute(kk, vv); } continue; }
+      if (!safe(a.value)) continue;
+      try { n.setAttribute(a.name, a.value); } catch { /* odd name */ }
+    }
+    for (const c of el.childNodes) { if (c.nodeType === 3) n.append(c.data); else if (c.nodeType === 1) { const k = copy(c); if (k) n.append(k); } }
+    return n;
+  };
+  return copy(doc.documentElement);
+}
+const SHADOW_PRESETS = {
+  Soft: [{ x: 0, y: 12, blur: 32, spread: -8, color: '#000000', a: 0.35, inset: false }],
+  Layered: [{ x: 0, y: 1, blur: 2, spread: 0, color: '#000000', a: 0.12, inset: false }, { x: 0, y: 4, blur: 8, spread: 0, color: '#000000', a: 0.12, inset: false }, { x: 0, y: 16, blur: 32, spread: 0, color: '#000000', a: 0.16, inset: false }],
+  Hard: [{ x: 6, y: 6, blur: 0, spread: 0, color: '#000000', a: 1, inset: false }],
+  Glow: [{ x: 0, y: 0, blur: 40, spread: 4, color: '#34c77b', a: 0.6, inset: false }],
+};
 
 // ---- the tools ----
 const TOOLS = {
@@ -3202,6 +3241,281 @@ const TOOLS = {
     run();
   },
 
+  css() {
+    const s = { text: '', mode: 'format', ind: '2', ...saved };
+    const input = area('Paste CSS to tidy or shrink', 16); input.value = s.text;
+    const o = out(), stat = h('span', 'muted small tl-stat');
+    const indSeg = seg([['2', '2 spaces'], ['4', '4 spaces'], ['tab', 'Tab']], s.ind, (v) => { s.ind = v; run(); }, 'Indent');
+    const run = () => {
+      s.text = input.value; save(s); indSeg.hidden = s.mode !== 'format'; stat.textContent = '';
+      if (!s.text.trim()) return o.empty('The tidy CSS appears here as you type.');
+      const r = s.mode === 'min' ? cssMinify(s.text) : cssFormat(s.text, s.ind === 'tab' ? '\t' : ' '.repeat(+s.ind));
+      o.set(r); stat.textContent = s.mode === 'min' ? sizeStat(s.text, r) : `${r.trimEnd().split('\n').length} lines`;
+    };
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(seg([['format', 'Format'], ['min', 'Minify']], s.mode, (v) => { s.mode = v; run(); }, 'Mode'), indSeg, grow(),
+        example(() => { input.value = EXAMPLE_CSS; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('CSS', input), box('Result', o.el, stat, copyBtn(() => o.text))),
+    );
+    run();
+  },
+
+  html() {
+    const s = { text: '', mode: 'format', ind: '2', ...saved };
+    const input = area('Paste HTML to tidy or shrink. It is only read, never run.', 16); input.value = s.text;
+    const o = out(), stat = h('span', 'muted small tl-stat');
+    const indSeg = seg([['2', '2 spaces'], ['4', '4 spaces'], ['tab', 'Tab']], s.ind, (v) => { s.ind = v; run(); }, 'Indent');
+    const run = () => {
+      s.text = input.value; save(s); indSeg.hidden = s.mode !== 'format'; stat.textContent = '';
+      if (!s.text.trim()) return o.empty('The tidy HTML appears here as you type.');
+      const r = s.mode === 'min' ? htmlMinify(s.text) : htmlFormat(s.text, s.ind === 'tab' ? '\t' : ' '.repeat(+s.ind));
+      o.set(r); stat.textContent = s.mode === 'min' ? sizeStat(s.text, r) : `${r.trimEnd().split('\n').length} lines`;
+    };
+    input.addEventListener('input', debounce(run));
+    root.append(
+      bar(seg([['format', 'Format'], ['min', 'Minify']], s.mode, (v) => { s.mode = v; run(); }, 'Mode'), indSeg, grow(),
+        example(() => { input.value = EXAMPLE_HTML; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('HTML', input), box('Result', o.el, stat, copyBtn(() => o.text))),
+    );
+    run();
+  },
+
+  'html-jsx'() {
+    const s = { text: '', comp: false, name: 'MyComponent', ...saved };
+    const input = area('Paste HTML or SVG', 16); input.value = s.text;
+    const o = out(), notes = h('div', 'tl-padb');
+    const [name, nameWrap] = fieldIn('Name', s.name, 'hj-name');
+    const run = () => {
+      s.text = input.value; s.name = name.value; save(s); notes.replaceChildren(); nameWrap.hidden = !s.comp;
+      if (!s.text.trim()) return o.empty('The JSX appears here as you type.');
+      const r = htmlToJsx(s.text, { component: s.comp ? s.name || 'MyComponent' : '', props: s.comp });
+      o.set(r.jsx);
+      notes.append(...r.notes.map((n) => h('p', 'tl-note tl-after tl-info', n)));
+    };
+    input.addEventListener('input', debounce(run)); name.addEventListener('input', debounce(run));
+    root.append(
+      bar(check('As a component', s.comp, (v) => { s.comp = v; run(); }), nameWrap, grow(),
+        example(() => { input.value = EXAMPLE_HTML_JSX; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('HTML', input), box('JSX', h('div', 'tl-stack', o.el, notes), copyBtn(() => o.text))),
+    );
+    run();
+  },
+
+  svg() {
+    const s = { text: '', prec: '2', as: 'svg', ...saved };
+    const input = area('Paste an SVG, or open or drop a file', 14); input.value = s.text;
+    const o = out(), stat = h('span', 'muted small tl-stat'), prev = h('div', 'sv-prev'), info = h('p', 'muted small sv-info');
+    let best = '';
+    const run = () => {
+      s.text = input.value; save(s); stat.textContent = ''; info.textContent = ''; best = '';
+      if (!s.text.trim()) { prev.replaceChildren(emptyNote('The picture appears here.')); return o.empty('The smaller SVG appears here as you type.'); }
+      const r = svgOptimize(s.text, +s.prec);
+      if (r.error) { prev.replaceChildren(); return o.error(r.error); }
+      best = r.svg;
+      const uri = svgDataUri(r.svg);
+      o.set({ svg: r.svg, uri, css: `background-image: url("${uri}");`, jsx: htmlToJsx(r.svg, { component: 'Icon', props: true }).jsx }[s.as]);
+      stat.textContent = sizeStat(s.text, r.svg);
+      const m = r.removed, gone = [[m.comments, 'comment'], [m.editor, 'editor leftover'], [m.ids, 'unused id'], [m.scripts, 'script'], [m.handlers, 'event handler']]
+        .filter(([n]) => n).map(([n, w]) => `${n} ${w}${pl(n)}`);
+      info.textContent = gone.length ? 'Removed: ' + gone.join(', ') + '.' : 'Nothing to remove; numbers were rounded.';
+      const pic = svgPreview(r.svg);
+      prev.replaceChildren(pic || emptyNote('This SVG cannot be shown.'));
+    };
+    input.addEventListener('input', debounce(run, 200));
+    const file = fileBtn(input, (f) => { if (f.size > 5e6) return toast('That file is over 5 MB.'); f.text().then((t) => { input.value = t; run(); }); });
+    root.append(
+      bar(seg([['1', '1 decimal'], ['2', '2 decimals'], ['3', '3 decimals']], s.prec, (v) => { s.prec = v; run(); }, 'Precision'), grow(),
+        file, example(() => { input.value = EXAMPLE_SVG; run(); }), button('Clear', () => { input.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two', box('SVG', input),
+        box('Picture', h('div', 'sv-view', prev, info), button('Download', () => (best ? saveFile(new Blob([best], { type: 'image/svg+xml' }), 'optimized.svg') : toast('Nothing to download yet.')), 'ghost sm'))),
+      box('Result', h('div', 'tl-stack tl-padb', bar(seg([['svg', 'SVG'], ['uri', 'Data URI'], ['css', 'CSS'], ['jsx', 'React']], s.as, (v) => { s.as = v; run(); }, 'Copy as')), o.el), stat, copyBtn(() => o.text)),
+    );
+    run();
+  },
+
+  gradient() {
+    const s = { mode: 'gradient', type: 'linear', angle: 135, stops: [{ color: '#34c77b', at: 0 }, { color: '#2563eb', at: 100 }],
+      layers: [{ x: 0, y: 12, blur: 32, spread: -8, color: '#000000', a: 0.35, inset: false }], ...saved };
+    const stage = h('div', 'gs-stage'), card = h('div', 'gs-card'), o = out(), ctl = h('div', 'gs-ctl');
+    stage.append(card);
+    const rng = (label, v, min, max, on) => {
+      const i = h('input', 'gs-range'); Object.assign(i, { type: 'range', min, max, value: v });
+      const val = h('span', 'gs-val', String(v));
+      i.setAttribute('aria-label', label);
+      i.addEventListener('input', () => { val.textContent = i.value; on(+i.value); });
+      return h('label', 'gs-rng', h('span', 'gs-lbl', label), i, val);
+    };
+    const col = (v, on) => { const c = h('input', 'gs-color'); c.type = 'color'; c.value = v; c.setAttribute('aria-label', 'Colour'); c.addEventListener('input', () => on(c.value)); return c; };
+    const css = () => (s.mode === 'gradient' ? `background: ${cssGradient(s)};` : `box-shadow: ${cssShadow(s.layers.map((l) => ({ ...l, color: hexAlpha(l.color, l.a) })))};`);
+    const paint = () => {
+      save(s);
+      stage.classList.toggle('gs-shadow', s.mode === 'shadow');
+      if (s.mode === 'gradient') { stage.style.background = cssGradient(s); card.style.boxShadow = ''; } else { stage.style.background = ''; card.style.boxShadow = cssShadow(s.layers.map((l) => ({ ...l, color: hexAlpha(l.color, l.a) }))); }
+      o.set(css());
+    };
+    const build = () => {
+      ctl.replaceChildren();
+      if (s.mode === 'gradient') {
+        ctl.append(h('div', 'diff-bar tl-bar gs-row', seg([['linear', 'Linear'], ['radial', 'Radial'], ['conic', 'Conic']], s.type, (v) => { s.type = v; build(); }, 'Type'),
+          s.type === 'radial' ? null : rng('Angle', s.angle, 0, 360, (v) => { s.angle = v; paint(); })));
+        s.stops.forEach((st, n) => ctl.append(h('div', 'diff-bar tl-bar gs-row', col(st.color, (v) => { st.color = v; paint(); }), rng('At %', st.at, 0, 100, (v) => { st.at = v; paint(); }),
+          s.stops.length > 2 ? button('Remove', () => { s.stops.splice(n, 1); build(); }, 'ghost sm') : null)));
+        ctl.append(h('div', 'diff-bar tl-bar gs-row', s.stops.length < 6 ? button('Add colour', () => { s.stops.push({ color: randHex(), at: 50 }); build(); }, 'ghost sm') : null,
+          button('Surprise me', () => { s.angle = Math.floor(Math.random() * 360); s.stops = [{ color: randHex(), at: 0 }, { color: randHex(), at: 100 }]; build(); }, 'ghost sm')));
+      } else {
+        s.layers.forEach((l, n) => ctl.append(h('div', 'diff-bar tl-bar gs-row gs-layer',
+          rng('X', l.x, -60, 60, (v) => { l.x = v; paint(); }), rng('Y', l.y, -60, 60, (v) => { l.y = v; paint(); }),
+          rng('Blur', l.blur, 0, 120, (v) => { l.blur = v; paint(); }), rng('Spread', l.spread, -40, 40, (v) => { l.spread = v; paint(); }),
+          col(l.color, (v) => { l.color = v; paint(); }), rng('Opacity %', Math.round(l.a * 100), 0, 100, (v) => { l.a = v / 100; paint(); }),
+          check('Inset', l.inset, (v) => { l.inset = v; paint(); }), s.layers.length > 1 ? button('Remove', () => { s.layers.splice(n, 1); build(); }, 'ghost sm') : null)));
+        ctl.append(h('div', 'diff-bar tl-bar gs-row', s.layers.length < 4 ? button('Add layer', () => { s.layers.push({ x: 0, y: 2, blur: 6, spread: 0, color: '#000000', a: 0.2, inset: false }); build(); }, 'ghost sm') : null,
+          ...Object.entries(SHADOW_PRESETS).map(([k, v]) => button(k, () => { s.layers = v.map((x) => ({ ...x })); build(); }, 'ghost sm'))));
+      }
+      paint();
+    };
+    root.append(
+      bar(seg([['gradient', 'Gradient'], ['shadow', 'Shadow']], s.mode, (v) => { s.mode = v; build(); }, 'Make')),
+      h('div', 'tl-two', box('Preview', stage), box('Controls', ctl)),
+      box('CSS', h('div', 'tl-padb', o.el), copyBtn(() => o.text)),
+    );
+    build();
+  },
+
+  gitignore() {
+    const s = { keys: ['node', 'env', 'macos', 'vscode'], ...saved };
+    const o = out(), stat = h('span', 'muted small tl-stat'), pick = h('div', 'gi-pick tl-padb');
+    const run = () => {
+      save(s);
+      const t = gitignoreBuild(Object.keys(GITIGNORE).filter((k) => s.keys.includes(k)));
+      if (!t) { stat.textContent = ''; return o.empty('Pick what your project uses.'); }
+      o.set(t); stat.textContent = `${t.split('\n').filter((l) => l && !l.startsWith('#')).length} rules`;
+    };
+    for (const [g, label] of [['lang', 'Languages'], ['fw', 'Frameworks and tools'], ['os', 'Systems'], ['editor', 'Editors']]) {
+      pick.append(h('p', 'gi-h', label), h('div', 'gi-chips', ...Object.entries(GITIGNORE).filter(([, v]) => v[1] === g).map(([k, v]) => {
+        const b = button(v[0], () => { s.keys = s.keys.includes(k) ? s.keys.filter((x) => x !== k) : [...s.keys, k]; b.classList.toggle('on'); b.setAttribute('aria-pressed', s.keys.includes(k)); run(); }, 'ghost sm gi-chip');
+        b.classList.toggle('on', s.keys.includes(k)); b.setAttribute('aria-pressed', s.keys.includes(k));
+        return b;
+      })));
+    }
+    root.append(
+      h('div', 'tl-two', box('Your project', pick, button('Clear', () => { s.keys = []; pick.querySelectorAll('.gi-chip').forEach((b) => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }); run(); }, 'ghost sm')),
+        box('.gitignore', o.el, stat, button('Download', () => (o.text ? saveFile(new Blob([o.text], { type: 'text/plain' }), '.gitignore') : toast('Nothing to download yet.')), 'ghost sm'), copyBtn(() => o.text))),
+    );
+    run();
+  },
+
+  totp() {
+    // The secret is never saved, shared or put in the address: only the settings are kept.
+    const s = { digits: '6', period: '30', algo: 'SHA-1', issuer: '', account: '', ...saved };
+    const sec = h('input', 'tl-field tl-mono'); Object.assign(sec, { type: 'password', placeholder: 'Base32 secret or otpauth:// link', spellcheck: false, autocomplete: 'off' });
+    sec.setAttribute('aria-label', 'Secret');
+    const [iss, issWrap] = fieldIn('Issuer', s.issuer, 'tp-f'), [acc, accWrap] = fieldIn('Account', s.account, 'tp-f');
+    const code = h('div', 'tp-code', '––– –––'), ring = h('div', 'tp-bar', h('i')), near = h('p', 'muted small tp-near'), err = h('p', 'tl-err');
+    const [chk, chkWrap] = fieldIn('Check a code', '', 'tp-chk'), verdict = h('span', 'small tp-ok');
+    const cv = h('canvas', 'qr-canvas tp-qr'), uri = h('code', 'tp-uri');
+    let key = null, last = -1;
+    const fmt = (c) => (c.length === 6 ? c.slice(0, 3) + ' ' + c.slice(3) : c.slice(0, 4) + ' ' + c.slice(4));
+    const setKey = () => {
+      err.textContent = ''; key = null; last = -1;
+      let v = sec.value.trim();
+      if (v.startsWith('otpauth:')) {
+        const p = otpauthParse(v);
+        if (p.error) { err.textContent = p.error; return tick(); }
+        Object.assign(s, { digits: String(p.digits), period: String(p.period), algo: p.algo }); iss.value = p.issuer; acc.value = p.account;
+        segs.forEach((g) => g.remove()); segs = mkSegs(); setBar.prepend(...segs);
+        v = p.secret;
+      }
+      s.issuer = iss.value; s.account = acc.value; save(s);
+      if (!v) return tick();
+      try { key = base32Decode(v); } catch (e) { err.textContent = e.message; return tick(); }
+      const u = otpauthUri({ secret: v, issuer: s.issuer, account: s.account, digits: +s.digits, period: +s.period, algo: s.algo });
+      uri.textContent = u;
+      const q = qrEncode(u, 'M'); const mod = 4, n = q.size + 8; cv.width = cv.height = n * mod;
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#000';
+      q.rows.forEach((r, y) => r.forEach((on, x) => { if (on) g.fillRect((x + 4) * mod, (y + 4) * mod, mod, mod); }));
+      tick();
+    };
+    const tick = async () => {
+      qrWrap.hidden = !key;
+      if (!key) { code.textContent = '––– –––'; near.textContent = ''; ring.firstChild.style.width = '0'; verdict.textContent = ''; return; }
+      const per = +s.period, now = Date.now() / 1000, c = Math.floor(now / per), left = per - (now % per);
+      ring.firstChild.style.width = `${(left / per) * 100}%`;
+      ring.classList.toggle('tp-low', left < 6);
+      if (c === last) return;
+      last = c;
+      const [p, cur, nx] = await Promise.all([c - 1, c, c + 1].map((x) => hotp(key, x, +s.digits, s.algo)));
+      code.textContent = fmt(cur); near.textContent = `Previous ${fmt(p)} · Next ${fmt(nx)}`;
+      check1([p, cur, nx]);
+    };
+    let window3 = [];
+    const check1 = (w) => {
+      if (w) window3 = w;
+      const v = chk.value.replace(/\s/g, '');
+      verdict.className = 'small tp-ok';
+      if (!v) { verdict.textContent = ''; return; }
+      const i = window3.indexOf(v);
+      verdict.textContent = i === 1 ? '✓ Matches now' : i === 0 ? '✓ Matches the previous step' : i === 2 ? '✓ Matches the next step' : '✗ No match';
+      verdict.classList.add(i < 0 ? 'tp-bad' : 'tp-good');
+    };
+    const mkSegs = () => [seg([['6', '6 digits'], ['8', '8 digits']], s.digits, (v) => { s.digits = v; setKey(); }, 'Digits'),
+      seg([['30', '30 s'], ['60', '60 s']], s.period, (v) => { s.period = v; setKey(); }, 'Period'),
+      seg([['SHA-1', 'SHA-1'], ['SHA-256', 'SHA-256'], ['SHA-512', 'SHA-512']], s.algo, (v) => { s.algo = v; setKey(); }, 'Algorithm')];
+    let segs = mkSegs();
+    const setBar = bar(...segs);
+    const show = check('Show', false, (v) => { sec.type = v ? 'text' : 'password'; });
+    const qrWrap = h('div', 'tp-qrwrap tl-padb', cv, h('div', 'tp-qrtext', h('p', 'muted small', 'Scan with an authenticator app to test your setup.'), uri, copyBtn(() => uri.textContent)));
+    sec.addEventListener('input', debounce(setKey, 200)); iss.addEventListener('input', debounce(setKey, 300)); acc.addEventListener('input', debounce(setKey, 300));
+    chk.addEventListener('input', () => check1());
+    root.append(
+      setBar,
+      h('div', 'tl-two',
+        box('Secret', h('div', 'tl-stack tp-in', sec, err, h('div', 'diff-bar tl-bar tp-row', issWrap, accWrap),
+          h('p', 'tl-note tl-after tl-info', 'The secret stays on this page: it is never saved or sent. Use test secrets, not your real 2FA keys.')),
+          show, button('New secret', () => { sec.value = base32Encode(crypto.getRandomValues(new Uint8Array(20))); setKey(); }, 'ghost sm'),
+          button('Clear', () => { sec.value = ''; chk.value = ''; setKey(); sec.focus(); }, 'ghost sm')),
+        box('Code', h('div', 'tp-out', code, ring, near, h('div', 'diff-bar tl-bar tp-row', chkWrap, verdict)), copyBtn(() => code.textContent.replace(/\s/g, '').replace(/–/g, '')))),
+      box('QR code', qrWrap),
+    );
+    setKey();
+    setInterval(tick, 250);
+  },
+
+  encrypt() {
+    // No text, password or result is ever saved, shared or put in the address: only the mode is kept.
+    const s = { mode: 'enc', ...saved };
+    delete s.text;
+    const input = area('', 12), pw = h('input', 'tl-field tl-mono'), o = out(), stat = h('span', 'muted small tl-stat'), warn = h('p', 'tl-note tl-after');
+    Object.assign(pw, { type: 'password', placeholder: 'Password', autocomplete: 'new-password', spellcheck: false });
+    pw.setAttribute('aria-label', 'Password');
+    let job = 0;
+    const run = async () => {
+      save({ mode: s.mode });
+      input.placeholder = s.mode === 'enc' ? 'Type or paste the text to lock' : 'Paste text that was encrypted here';
+      warn.textContent = pw.value && pw.value.length < 12 && s.mode === 'enc' ? 'Short passwords can be guessed. Use 12 or more characters, or a passphrase.' : '';
+      warn.className = 'tl-note tl-after tl-warn'; warn.hidden = !warn.textContent;
+      const t = input.value, p = pw.value, my = ++job; stat.textContent = '';
+      if (!t.trim()) return o.empty(s.mode === 'enc' ? 'The encrypted text appears here.' : 'The original text appears here.');
+      if (!p) return o.empty('Type the password.');
+      stat.textContent = 'Working…';
+      try {
+        const r = s.mode === 'enc' ? await aesEncrypt(t, p) : await aesDecrypt(t, p);
+        if (my !== job) return;
+        o.set(r); stat.textContent = s.mode === 'enc' ? 'AES-256-GCM · new each time' : 'Unlocked';
+      } catch (e) { if (my === job) { stat.textContent = ''; o.error(e.message); } }
+    };
+    const show = check('Show', false, (v) => { pw.type = v ? 'text' : 'password'; });
+    input.addEventListener('input', debounce(run, 400)); pw.addEventListener('input', debounce(run, 400));
+    root.append(
+      bar(seg([['enc', 'Encrypt'], ['dec', 'Decrypt']], s.mode, (v) => { s.mode = v; if (o.text) input.value = o.text; run(); }, 'Mode'), grow(),
+        button('Clear', () => { input.value = ''; pw.value = ''; run(); input.focus(); })),
+      h('div', 'tl-two',
+        box('Text', h('div', 'tl-stack', input, h('div', 'diff-bar tl-bar en-pw', pw, show), warn)),
+        box('Result', h('div', 'tl-stack tl-padb', o.el, h('p', 'tl-note tl-after tl-info', 'Encrypted on this device. Nothing is saved or sent. Without the password the text cannot be recovered.')), stat, copyBtn(() => o.text))),
+    );
+    run();
+  },
+
   'ssh-key'() {
     // Keys are made on this device by WebCrypto. They are never saved, sent, or put in the address bar.
     const comment = h('input', 'tl-field');
@@ -3357,6 +3671,25 @@ const EXAMPLE_UAS = [
 ].join('\n');
 const EXAMPLE_SEMVER = ['^1.4.0 || >=2.1 <2.3', '1.3.9 1.4.0 1.4.12 1.9.0 2.0.0-rc.1 2.0.0 2.1.0 2.2.5 2.3.0 3.0.0-beta.1 latest'];
 const EXAMPLE_TABLE = 'Tool,Runs in,Users,Share\nJSON Formatter,Browser,1200,Yes\nRegex Tester,Browser,860,No\n"Diff, side by side",Browser,430,Yes';
+const EXAMPLE_CSS = `.card{display:flex;gap:12px;padding:16px 20px;border:1px solid #e5e7eb;border-radius:8px}.card:hover,.card:focus-within{border-color:#34c77b}/* dark theme */@media (prefers-color-scheme:dark){.card{background:#111;color:#eee}}`;
+const EXAMPLE_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Team</title></head><body><header class="top"><h1>Our team</h1><nav><a href="/">Home</a> <a href="/about">About</a></nav></header><main><ul class="people"><li><img src="asha.png" alt="Asha"> <b>Asha</b> builds the API</li><li><img src="ravi.png" alt="Ravi"> <b>Ravi</b> designs the app</li></ul></main></body></html>`;
+const EXAMPLE_HTML_JSX = `<div class="card" style="padding: 16px; border-radius: 8px">
+  <label for="email">Email</label>
+  <input id="email" type="email" value="asha@example.com" autofocus>
+  <button class="primary" onclick="save()" tabindex="0">Save</button>
+  <!-- the price uses {braces} -->
+  <p>Total: {price}</p>
+</div>`;
+const EXAMPLE_SVG = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Created with an editor -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="96" height="96" viewBox="0 0 96.000000 96.000000" id="svg8">
+  <metadata id="metadata5"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></metadata>
+  <defs id="defs2"><linearGradient id="leaf" x1="0.000000" y1="0.000000" x2="1.000000" y2="1.000000"><stop offset="0.000000" stop-color="#34c77b"/><stop offset="1.000000" stop-color="#16794a"/></linearGradient></defs>
+  <g id="layer1" inkscape:label="Layer 1" inkscape:groupmode="layer">
+    <circle id="circle10" cx="48.000000" cy="48.000000" r="44.123456" fill="url(#leaf)"/>
+    <path id="path12" d="M 30.123456,50.987654 L 43.333333,63.666667 L 67.250000,36.125000" fill="none" stroke="#ffffff" stroke-width="7.000000" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>`;
 const EXAMPLE_HIDDEN = 'const role = "user";\nif (isAdmin‮ ⁦// check later⁩ ⁦) {\n  grant(role);\n}\nlogin("pаypal.com")​;\nprice: 499 — “final”\r\nend\u0007';
 const EXAMPLE_USER = { id: 42, name: 'Asha', email: 'asha-at-example.com', age: 9, role: 'owner', team: 'web' };
 const EXAMPLE_COMPOSE = `version: "3.9"

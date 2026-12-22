@@ -956,6 +956,94 @@ var guides = map[string]*guide{
 			{"What hex can I paste?", "Pairs of 0–9 and a–f, with or without spaces, commas, 0x, \\x or C array braces."},
 		},
 	},
+	"css": {
+		About: []string{
+			"Paste CSS from a minified file, a browser's dev tools or an old project and get it back with clean indents: one rule per line and one property per line.",
+			"Switch to Minify to shrink it for production. Strings, url() values and /*! licence */ comments are kept.",
+		},
+		Steps: []string{"Paste your CSS.", "Pick Format or Minify.", "Copy the result."},
+		FAQ: []faq{
+			{"Does it change what my CSS does?", "No. It only changes spaces, line breaks and comments; selectors and values stay the same."},
+			{"Does it support nesting and @media?", "Yes. Blocks inside blocks are indented one more step."},
+		},
+	},
+	"html": {
+		About: []string{
+			"Paste HTML and get it indented so the structure is easy to follow. Short elements such as a list item or a heading stay on one line.",
+			"Minify removes comments and the spaces between blocks. The content of pre, textarea, script and style is kept as it is.",
+		},
+		Steps: []string{"Paste your HTML.", "Pick Format or Minify.", "Copy the result."},
+		FAQ: []faq{
+			{"Is it safe to paste a page?", "Yes. The HTML is read as text only; no script in it runs and nothing loads."},
+			{"Will minifying break my layout?", "Spaces between inline elements such as links and bold text are kept, so text reads the same."},
+		},
+	},
+	"html-jsx": {
+		About: []string{
+			"Paste HTML or an SVG icon and get JSX you can drop into a React component: class becomes className, for becomes htmlFor, and style becomes an object.",
+			"Tags such as <br> and <img> are closed, SVG attributes like stroke-width become strokeWidth, and braces in text are escaped.",
+		},
+		Steps: []string{"Paste HTML or SVG.", "Tick As a component if you want a whole function.", "Copy the JSX."},
+		FAQ: []faq{
+			{"What happens to onclick?", "It becomes onClick with an arrow function around the old code. Check it, because this works differently in React."},
+			{"Why defaultValue?", "In React, value on an input without onChange makes it read-only. defaultValue keeps it editable."},
+		},
+	},
+	"svg": {
+		About: []string{
+			"SVG files from design tools carry comments, editor data, unused ids and long decimals. This removes them and rounds numbers, so files get much smaller.",
+			"Scripts and event handlers are removed too. Copy the result as an SVG, a data URI for CSS, or a React component.",
+		},
+		Steps: []string{"Paste an SVG, or open or drop the file.", "Check the picture.", "Copy it in the form you need, or download it."},
+		FAQ: []faq{
+			{"Is my file uploaded?", "No. It is read and shown in your browser only."},
+			{"The picture looks different. Why?", "Fewer decimals can move tiny details. Pick 3 decimals for detailed drawings."},
+		},
+	},
+	"gradient": {
+		About: []string{
+			"Make a CSS gradient by picking colours and dragging where each sits, or build a box shadow from up to four layers.",
+			"The preview updates as you drag. Copy the CSS line when it looks right.",
+		},
+		Steps: []string{"Pick Gradient or Shadow.", "Drag the sliders and pick colours.", "Copy the CSS."},
+		FAQ: []faq{
+			{"Why use several shadow layers?", "Real shadows are soft far away and sharp close up. A few layers at different sizes look more natural than one."},
+			{"Do these work in every browser?", "Yes. Linear, radial and conic gradients and box-shadow work in all current browsers."},
+		},
+	},
+	"gitignore": {
+		About: []string{
+			"Pick the languages, frameworks, system and editor your project uses and get one .gitignore with each part labelled.",
+			"Rules that appear in more than one part are listed once.",
+		},
+		Steps: []string{"Click what your project uses.", "Check the file.", "Copy it or download it into your project folder."},
+		FAQ: []faq{
+			{"A file is already in git. Why is it not ignored?", "A .gitignore only affects untracked files. Run git rm --cached on the file, then commit."},
+			{"Should I commit .env?", "No. Commit a .env.example with dummy values instead; the Env and secrets part keeps it."},
+		},
+	},
+	"totp": {
+		About: []string{
+			"Test two-factor login while you build it: see the current code for a secret, the previous and next ones, and check whether a code matches.",
+			"Make a QR code for the secret to scan with an authenticator app. Codes follow RFC 6238, the standard most apps use.",
+		},
+		Steps: []string{"Paste a Base32 secret or an otpauth:// link, or press New secret.", "Read the code before the bar runs out.", "Type a code to check it."},
+		FAQ: []faq{
+			{"Is my secret saved?", "No. It is never saved, sent or put in the address. Use test secrets, not the keys for your real accounts."},
+			{"Why does my app show a different code?", "Check the digits, period and algorithm, and that the clock on both devices is right."},
+		},
+	},
+	"encrypt": {
+		About: []string{
+			"Lock text with a password so only someone with the password can read it. It uses AES-256-GCM with a key made from your password (PBKDF2-SHA-256, 600,000 rounds).",
+			"The result is Base64 that you can paste anywhere. It is different each time, even for the same text and password.",
+		},
+		Steps: []string{"Type the text and a password.", "Copy the encrypted text.", "To read it, pick Decrypt, paste it and type the same password."},
+		FAQ: []faq{
+			{"Is anything saved or sent?", "No. The text, password and result stay on this page and are gone when you leave."},
+			{"I lost the password. Can it be recovered?", "No. There is no back door, so keep the password somewhere safe."},
+		},
+	},
 	"http-status": {
 		About: []string{
 			"Every HTTP response starts with a three-digit status code. The first digit gives the class: 1xx information, 2xx success, 3xx redirect, 4xx a problem with the request, 5xx a problem on the server.",

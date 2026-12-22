@@ -4,6 +4,19 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.5.0] - 2026-12-22
+
+### Added
+- CSS Formatter: tidy CSS, or minify it.
+- HTML Formatter: tidy HTML, or minify it. The HTML is only read, never run.
+- HTML to JSX: turn HTML or SVG into React JSX, optionally as a whole component.
+- SVG Optimizer: make SVG files smaller, see the picture, and copy them as SVG, a CSS data URI or a React component.
+- Gradient & Shadow Generator: make CSS gradients and layered shadows with sliders and a live preview.
+- .gitignore Generator: pick your languages, frameworks, system and editor to get one .gitignore.
+- 2FA Code Generator: see and check time-based 2FA codes for a test secret, with a QR code for authenticator apps. The secret is never saved or sent.
+- Text Encryption: lock text with a password (AES-256-GCM) and unlock it again. Nothing is saved or sent.
+- The site now has 60 tools.
+
 ## [5.4.0] - 2026-12-19
 
 ### Added

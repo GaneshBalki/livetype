@@ -1,6 +1,6 @@
 // Run: node web/test/tools.test.mjs
 import assert from 'node:assert/strict';
-import { jsonFormat, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative } from '../js/toolcore.js';
+import { jsonFormat, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative , cssFormat as cssF55, cssMinify as cssM55, htmlFormat as htmlF55, htmlMinify as htmlM55, htmlToJsx as h2j55, svgOptimize as svgO55, svgDataUri as svgU55, cssGradient as grad55, cssShadow as shad55, gitignoreBuild as gi55, base32Decode as b32d55, base32Encode as b32e55, hotp as hotp55, otpauthParse as otpP55, otpauthUri as otpU55, aesEncrypt as aesE55, aesDecrypt as aesD55 } from '../js/toolcore.js';
 
 // JSON
 assert.equal(jsonFormat('{"b":1,"a":[1,2]}').out, '{\n  "b": 1,\n  "a": [\n    1,\n    2\n  ]\n}');
@@ -1324,4 +1324,43 @@ assert.equal(C.hexDump(bytes), '00000000  ' + '48 69 21 0a'.padEnd(47) + '  |Hi!
 assert.equal(C.hexAs(bytes, 'escaped'), '\\x48\\x69\\x21\\x0a'); assert.equal(C.hexAs(bytes, 'base64'), 'SGkhCg==');
 assert.deepEqual(C.hexParse(C.hexAs(bytes, 'c')), bytes); assert.equal(C.hexParse('abc'), null);
 console.log('user agent, semver, markdown table, css units, hex ok');
+}
+
+// 5.5 tools
+{
+  assert.equal(cssF55('a,b{color:red;margin:0}'), 'a,\nb {\n  color: red;\n  margin: 0;\n}\n');
+  assert.equal(cssM55('a , b  :hover { color: red ; background: url( "x;y" ) ; }'), 'a,b :hover{color:red;background:url("x;y")}');
+  assert.equal(cssM55('.a{width:calc(1px + 2px) !important}/*! keep */'), '.a{width:calc(1px + 2px)!important}/*! keep */');
+  assert.equal(htmlF55('<ul><li>One</li><li>Two <b>x</b></li></ul>'), '<ul>\n  <li>One</li>\n  <li>Two <b>x</b></li>\n</ul>\n');
+  assert.equal(htmlM55('<div>\n  <p>Hi  <b>you</b> there</p>\n  <!-- x -->\n</div>'), '<div><p>Hi <b>you</b> there</p></div>');
+  assert.ok(htmlF55('<pre>  a\n b</pre>').includes('<pre>  a\n b</pre>'));
+  const j = h2j55('<label class="a" for="x" style="font-size: 12px; --v: 1">{n}</label><br>');
+  assert.equal(j.jsx, `<>\n  <label className="a" htmlFor="x" style={{ fontSize: '12px', '--v': 1 }}>{'{'}n{'}'}</label><br />\n</>`);
+  assert.ok(h2j55('<svg stroke-width="2"></svg>', { component: 'my-icon', props: true }).jsx.startsWith('export default function MyIcon(props) {'));
+  const o = svgO55('<?xml version="1.0"?><!-- c --><svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="i" id="s"><g></g><path id="p" d="M 1.23456,2.5 L 10.1111 , -5.5" onclick="x()" inkscape:label="L"/><script>alert(1)</script></svg>');
+  assert.equal(o.svg, '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1.23 2.5L10.11-5.5"/></svg>');
+  assert.deepEqual(o.removed, { comments: 1, editor: 2, scripts: 1, handlers: 1, ids: 2 });
+  assert.ok(svgO55('<div></div>').error);
+  assert.equal(svgU55('<svg a="1#"/>'), "data:image/svg+xml,%3Csvg a='1%23'/%3E");
+  assert.equal(grad55({ type: 'conic', angle: 90, stops: [{ color: '#fff', at: 100 }, { color: '#000', at: 0 }] }), 'conic-gradient(from 90deg, #000 0%, #fff 100%)');
+  assert.equal(shad55([{ x: 0, y: 4, blur: 8, spread: 0, color: '#000' }, { inset: true, x: 1, y: 1, blur: 0, spread: 2, color: '#fff' }]), '0 4px 8px #000, inset 1px 1px 0 2px #fff');
+  const gi = gi55(['node', 'vite', 'macos']);
+  assert.equal(gi.split('\n').filter((l) => l === 'dist/').length, 1);
+  assert.ok(gi.startsWith('# Node\nnode_modules/') && gi.includes('# macOS\n.DS_Store'));
+  const key = new TextEncoder().encode('12345678901234567890');
+  assert.equal(b32e55(key), 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+  assert.deepEqual(b32d55('gezd gnbv gy3t qojq gezd gnbv gy3t qojq'), key);
+  assert.throws(() => b32d55('abc1'), /A–Z/);
+  assert.equal(await hotp55(key, 1, 8), '94287082'); // RFC 6238 test vectors
+  assert.equal(await hotp55(key, Math.floor(1111111109 / 30), 8), '07081804');
+  assert.equal(await hotp55(new TextEncoder().encode('12345678901234567890123456789012'), 1, 8, 'SHA-256'), '46119246');
+  const u = otpU55({ secret: 'JBSWY3DPEHPK3PXP', issuer: 'Acme Co', account: 'a@b.c', digits: 8 });
+  assert.deepEqual(otpP55(u), { secret: 'JBSWY3DPEHPK3PXP', issuer: 'Acme Co', account: 'a@b.c', digits: 8, period: 30, algo: 'SHA-1' });
+  assert.ok(otpP55('otpauth://hotp/x?secret=A').error);
+  const enc = await aesE55('héllo ✓', 'pw', 1000);
+  assert.notEqual(enc, await aesE55('héllo ✓', 'pw', 1000));
+  assert.equal(await aesD55(enc, 'pw', 1000), 'héllo ✓');
+  await assert.rejects(aesD55(enc, 'bad', 1000), /Wrong password/);
+  await assert.rejects(aesD55('aGVsbG8=', 'pw', 1000), /not text encrypted here/);
+  console.log('5.5 tools ok');
 }
