@@ -1410,5 +1410,8 @@ console.log('user agent, semver, markdown table, css units, hex ok');
   const z = new Uint8Array(await zip56([{ name: 'a.txt', bytes: new TextEncoder().encode('hello') }]).arrayBuffer());
   assert.deepEqual([...z.slice(0, 4)], [0x50, 0x4b, 3, 4]);
   assert.equal(new DataView(z.buffer).getUint32(14, true), 0x3610a686);
+  const cut = jsonParse('[{"a": [1, 2]');
+  assert.match(cut.error, /ends too early/); assert.equal(cut.col, 14);
+  assert.doesNotMatch(jsonParse('{"a" 1}').error, /ends too early/);
   console.log('5.6 tools ok');
 }

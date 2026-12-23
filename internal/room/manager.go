@@ -25,6 +25,8 @@ type Manager struct {
 	mu    sync.Mutex
 	rooms map[string]*Room
 	store *store.Store // nil keeps rooms in memory only
+
+	lastPrune time.Time // only the janitor goroutine touches it
 }
 
 func NewManager(cfg Config) *Manager {
@@ -133,6 +135,8 @@ func (m *Manager) RunSaver(ctx context.Context, interval time.Duration) {
 	}
 }
 
+const pruneEvery = 6 * time.Hour
+
 // Sweep deletes expired rooms and disconnects their clients.
 func (m *Manager) Sweep(now time.Time) int {
 	m.mu.Lock()
@@ -155,9 +159,13 @@ func (m *Manager) Sweep(now time.Time) int {
 				log.Printf("store: delete %s: %v", r.ID, err)
 			}
 		}
-		// Rooms saved before a restart and never opened again.
-		if err := m.store.Prune(ctx, m.cfg.MaxAge); err != nil {
-			log.Printf("store: prune: %v", err)
+		// Rooms saved before a restart and never opened again. Only every few hours: a query
+		// every minute keeps a scale-to-zero database (Neon) awake and uses up its free hours.
+		if now.Sub(m.lastPrune) >= pruneEvery {
+			m.lastPrune = now
+			if err := m.store.Prune(ctx, m.cfg.MaxAge); err != nil {
+				log.Printf("store: prune: %v", err)
+			}
 		}
 	}
 	return len(dead)

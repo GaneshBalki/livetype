@@ -34,6 +34,10 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		}
 		cfg.ConnConfig.Fallbacks = tlsOnly
 	}
+	// Close idle connections soon, so a scale-to-zero database (Neon) can sleep when no one
+	// is in a session instead of counting the hours an open connection sits there.
+	cfg.MinConns = 0
+	cfg.MaxConnIdleTime = time.Minute
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err

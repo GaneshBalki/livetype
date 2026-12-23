@@ -3079,3 +3079,7 @@ html body .tl-index .dir-cols:has(.dir-col li:nth-child(28)) .dir-col { grid-row
 .ez-dur { display: flex; }
 .ez-side .tl-field-wrap { flex: none; }
 .ez-side .tl-field-wrap > .tl-box-title, .ez-dur .gs-lbl { color: var(--muted); font: 13px var(--sans); text-transform: none; letter-spacing: 0; }
+
+/* 5.7 winter: theme.js draws light snow behind the home page from 15 Dec to 15 Jan. */
+.fest-snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; }
+.fest-toggle[aria-pressed="true"] { color: var(--accent, #34c77b); }

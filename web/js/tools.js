@@ -646,7 +646,24 @@ const TOOLS = {
     };
     const later = debounce(run, 250);
     for (const t of [ia, ib, ign]) t.addEventListener('input', later);
-    const format = () => { for (const t of [ia, ib]) { const r = jsonFormat(t.value); if (r.out) t.value = r.out; } run(); };
+    // Formats each valid side; for a side that isn't valid JSON, says why and puts the cursor on the spot.
+    const format = () => {
+      let bad = null;
+      for (const [t, name] of [[ia, 'Original'], [ib, 'Changed']]) {
+        if (!t.value.trim()) continue;
+        const r = jsonFormat(t.value);
+        if (r.out) t.value = r.out;
+        else if (!bad) bad = { t, name, r };
+      }
+      run();
+      if (!bad) return;
+      const { t, name, r } = bad;
+      toast(`${name} isn’t valid JSON${r.line ? ` (line ${r.line}, column ${r.col})` : ''}: ${r.error}`);
+      if (r.line) {
+        const lines = t.value.split('\n'), at = lines.slice(0, r.line - 1).reduce((n, l) => n + l.length + 1, 0) + Math.max(0, r.col - 1);
+        t.focus(); t.setSelectionRange(at, at);
+      }
+    };
     const patch = button('Copy as JSON Patch', () => {
       if (!docs) return toast('Paste valid JSON on both sides first.');
       copy(jsonText(jsonPatch(docs[0], docs[1], ignored()), 2));

@@ -29,6 +29,8 @@ export function jsonParse(text) {
     if (at < 0) at = errorAt(text.replace(/^\uFEFF/, '')); // Chrome's "Unexpected token" names no position
     const line = at < 0 ? 0 : text.slice(0, at).split('\n').length;
     const col = at < 0 ? 0 : at - text.lastIndexOf('\n', at - 1);
+    // Breaking at the very end means the text was cut off; say that instead of "Expected ','".
+    if (at >= text.trimEnd().length && /[[{]/.test(text)) return { error: 'The JSON ends too early: a { or [ is never closed.', line, col };
     return { error, line, col };
   }
 }

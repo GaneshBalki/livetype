@@ -8,6 +8,12 @@ All notable changes to LiveType are recorded here. The format follows
 
 ### Added
 - Light snow falls behind the home page from 15 December to 15 January. The snowflake button turns it off, and it stops by itself after that.
+- Clicking empty space on the home page throws a snowball, and snow slowly piles up on the panels.
+
+### Fixed
+- JSON Compare: Format both now says why a side can't be formatted and puts the cursor on the problem.
+- JSON that is cut off now says "The JSON ends too early" instead of a confusing message.
+- Live sessions let the database sleep when no one is using them, so it stays within its free hours.
 
 ## [5.6.0] - 2026-12-22
 
