@@ -1,6 +1,7 @@
 // Run: node web/test/tools.test.mjs
 import assert from 'node:assert/strict';
 import { jsonFormat, b64encode, b64decode, urlEncode, urlDecode, urlParts, jwtDecode, parseTime, relative , cssFormat as cssF55, cssMinify as cssM55, htmlFormat as htmlF55, htmlMinify as htmlM55, htmlToJsx as h2j55, svgOptimize as svgO55, svgDataUri as svgU55, cssGradient as grad55, cssShadow as shad55, gitignoreBuild as gi55, base32Decode as b32d55, base32Encode as b32e55, hotp as hotp55, otpauthParse as otpP55, otpauthUri as otpU55, aesEncrypt as aesE55, aesDecrypt as aesD55 } from '../js/toolcore.js';
+import { jsFormat as jsF56, jsMinify as jsM56, loremIpsum as lor56, slugify as slug56, metaTags as mt56, cspCheck as csp56, dockerRunToCompose as dk56, bezierParse as bz56, icoPack as ico56, zipStore as zip56, TEXT_CODES as tc56, textDecode as td56, harParse as hp56, harSecrets as hs56, harRedact as hr56, basicAuth as ba56, basicAuthRead as bar56, headersParse as hh56, paletteBuild as pb56 } from '../js/toolcore.js';
 
 // JSON
 assert.equal(jsonFormat('{"b":1,"a":[1,2]}').out, '{\n  "b": 1,\n  "a": [\n    1,\n    2\n  ]\n}');
@@ -1363,4 +1364,51 @@ console.log('user agent, semver, markdown table, css units, hex ok');
   await assert.rejects(aesD55(enc, 'bad', 1000), /Wrong password/);
   await assert.rejects(aesD55('aGVsbG8=', 'pw', 1000), /not text encrypted here/);
   console.log('5.5 tools ok');
+}
+
+// 5.6 tools
+{
+  assert.equal(jsF56('function f(a,b){return a+b}'), 'function f(a, b) {\n  return a + b\n}\n');
+  assert.equal(jsM56('const a = 1; // c\nlet s = `x ${a}`;'), 'const a=1;let s=`x ${a}`;');
+  const w = lor56({ count: 5, unit: 'words', rand: () => 0.5 });
+  assert.equal(w.replace(/\.$/, '').split(' ').length, 5);
+  assert.equal(slug56('Héllo & World!'), 'hello-and-world');
+  assert.equal(slug56('Crème brûlée', { sep: '_' }), 'creme_brulee');
+  const tags = mt56({ title: 'T "x"', desc: 'D', url: 'https://e.com/', type: 'website' });
+  assert.ok(tags.includes('&quot;x&quot;') && !tags.includes('"x"'));
+  const c = csp56("default-src 'self'; script-src 'unsafe-inline' *");
+  assert.equal(c.directives.length, 2);
+  assert.ok(c.findings.some((f) => f.level === 'bad' && f.directive === 'script-src'));
+  const d = dk56('docker run -d --name web -p 8080:80 -e A=1 -v ./d:/data nginx:1.27');
+  assert.equal(d.count, 1);
+  assert.ok(d.yaml.includes('image: nginx:1.27') && d.yaml.includes('"8080:80"') && d.yaml.includes('./d:/data'));
+  assert.deepEqual(bz56('ease-in-out'), [0.42, 0, 0.58, 1]);
+  assert.deepEqual(bz56('cubic-bezier(.1, .2, .3, .4)'), [0.1, 0.2, 0.3, 0.4]);
+  assert.equal(bz56('nope'), null);
+  for (const [k, , enc] of tc56) {
+    if (['nato', 'morse', 'rot13', 'roman'].includes(k)) continue;
+    assert.equal(td56(enc('héllo ✓')).text, 'héllo ✓', k);
+  }
+  assert.equal(td56('... --- ...').text, 'sos');
+  assert.equal(td56('XIV').text, '14');
+  const har = JSON.stringify({ log: { entries: [{ startedDateTime: '2026-01-01T00:00:00Z', time: 10, request: { method: 'GET', url: 'https://a.com/x?token=abc&q=1', headers: [{ name: 'Authorization', value: 'Bearer s3cr3t' }], cookies: [] }, response: { status: 500, headers: [{ name: 'Set-Cookie', value: 'sid=zz9' }], content: { size: 10, mimeType: 'text/html' } } }] } });
+  const h = hp56(har);
+  assert.equal(h.entries.length, 1); assert.equal(h.entries[0].status, 500); assert.equal(h.entries[0].kind, 'doc');
+  assert.equal(hs56(h.entries).length, 2);
+  assert.ok(hp56('{"x":1}').error);
+  const clean = hr56(har);
+  assert.ok(!clean.includes('s3cr3t') && !clean.includes('zz9') && !clean.includes('token=abc') && clean.includes('q=1'));
+  assert.equal(ba56('user', 'pa:ss'), 'Basic dXNlcjpwYTpzcw==');
+  assert.deepEqual(bar56('Authorization: Basic dXNlcjpwYTpzcw=='), { user: 'user', pass: 'pa:ss' });
+  assert.equal(hh56('Content-Type: text/html\nX-Frame-Options: DENY').list.length, 2);
+  const pal = pb56([{ name: 'brand', value: '#34c77b' }]);
+  assert.equal(pal[0].shades.length, 11);
+  assert.ok(pal[0].shades.some((x) => x.self && x.hex === '#34c77b'));
+  const ico = ico56([{ size: 16, bytes: new Uint8Array([1, 2, 3]) }, { size: 256, bytes: new Uint8Array([4]) }]);
+  assert.deepEqual([...ico.slice(0, 6)], [0, 0, 1, 0, 2, 0]);
+  assert.equal(ico.length, 6 + 32 + 4); assert.equal(ico[22], 0);
+  const z = new Uint8Array(await zip56([{ name: 'a.txt', bytes: new TextEncoder().encode('hello') }]).arrayBuffer());
+  assert.deepEqual([...z.slice(0, 4)], [0x50, 0x4b, 3, 4]);
+  assert.equal(new DataView(z.buffer).getUint32(14, true), 0x3610a686);
+  console.log('5.6 tools ok');
 }

@@ -4,6 +4,31 @@ All notable changes to LiveType are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.7.0] - 2026-12-23
+
+### Added
+- Light snow falls behind the home page from 15 December to 15 January. The snowflake button turns it off, and it stops by itself after that.
+
+## [5.6.0] - 2026-12-22
+
+### Added
+- JavaScript Formatter: tidy JavaScript, or minify it. The code is only read, never run.
+- Lorem Ipsum Generator: placeholder words, sentences or paragraphs, as text or HTML.
+- Slug Generator: turn titles into clean URL slugs, one per line.
+- Meta Tag Generator: write SEO and social tags with a search result and shared-link preview.
+- CSP Header Checker: check a Content-Security-Policy, see what each part does, and copy it for nginx, Apache or HTML.
+- Docker Run to Compose: turn docker run commands into a compose.yaml.
+- CSS Easing Editor: drag a cubic-bezier curve, watch it play, and copy the CSS.
+- Favicon Generator: make every favicon size from a letter or a picture, and download them as one zip. The picture is never sent.
+- Text Encoder: text to binary, hex, Unicode, Morse, NATO and more, and back.
+- HAR Viewer: read a .har file, filter requests, see a waterfall, and download a copy with tokens and cookies removed. The file is never sent or saved.
+- HTTP Headers & Basic Auth: build or read a Basic Auth header and check response headers. Passwords are never saved or sent.
+- Color Palette Generator: shade scales for Tailwind, CSS, SCSS or JSON, with matching colours.
+- The site now has 72 tools.
+
+### Fixed
+- Notes in the HTML to JSX tool no longer touch the panel edges.
+
 ## [5.5.0] - 2026-12-22
 
 ### Added

@@ -1044,6 +1044,102 @@ var guides = map[string]*guide{
 			{"I lost the password. Can it be recovered?", "No. There is no back door, so keep the password somewhere safe."},
 		},
 	},
+	"js": {
+		About: []string{"Tidy messy or minified JavaScript and TypeScript with one consistent style, or shrink it for production. Comments stay on their lines, and line breaks that change meaning are kept when minifying."},
+		Steps: []string{"Paste your code.", "Pick Format or Minify, and an indent.", "Copy the result."},
+		FAQ: []faq{
+			{"Is my code run or sent?", "No. It is only read as text on this page."},
+			{"Does it rename variables?", "No. Minify removes spaces and comments only, so the code behaves the same and stays readable in errors."},
+		},
+	},
+	"docker-run": {
+		About: []string{"Turn one or more docker run commands into a compose.yaml. Ports, volumes, environment, restart policy, networks, health checks, limits and more are mapped to their Compose keys."},
+		Steps: []string{"Paste docker run commands (backslash line breaks are fine).", "Read any notes under the result.", "Copy or download compose.yaml, or check it in the Compose Validator."},
+		FAQ: []faq{
+			{"Why are networks external?", "docker run expects a network to exist already. Remove external: true to let Compose create it."},
+			{"What about secrets in -e values?", "They are copied as written. Move real secrets to an env file before you commit the file."},
+		},
+	},
+	"meta": {
+		About: []string{"Write the tags that control how a page looks in search results and when its link is shared: title, description, canonical URL, Open Graph and Twitter / X cards."},
+		Steps: []string{"Fill in the fields, or paste a page’s HTML under Read from HTML.", "Check the preview and the length notes.", "Copy the tags into your page’s <head>."},
+		FAQ: []faq{
+			{"Why is the image only a placeholder?", "This page never loads outside images, so nothing is fetched. The real apps load your image from its URL."},
+			{"How big should the image be?", "1200×630 pixels works well for most apps."},
+		},
+	},
+	"easing": {
+		About: []string{"Shape a cubic-bezier timing curve by dragging two handles and watch a dot move with it next to a linear one. Copy the result as a CSS value, transition, animation or Tailwind class."},
+		Steps: []string{"Pick a preset or drag the handles.", "Set the duration and press Play.", "Copy the line you need."},
+		FAQ: []faq{
+			{"Can the curve go past the ends?", "Yes. Drag a handle above or below the box for overshoot or anticipation."},
+			{"Which ease should I use?", "Ease-out feels quick for things entering the screen; ease-in suits things leaving."},
+		},
+	},
+	"favicon": {
+		About: []string{"Make every favicon a site needs from a letter, emoji or picture: favicon.ico, PNG sizes, the Apple touch icon, Android icons and site.webmanifest, downloaded as one .zip with the HTML to paste."},
+		Steps: []string{"Pick Letter and choose colours and shape, or pick Picture and open an image.", "Check the sizes and the tab preview.", "Download the .zip and paste the HTML into your <head>."},
+		FAQ: []faq{
+			{"Is my picture uploaded?", "No. It is drawn on this page and never leaves your device."},
+			{"Where do the files go?", "In your site’s root folder, so /favicon.ico works."},
+		},
+	},
+	"palette": {
+		About: []string{"Build 11-step shade scales (50 to 950) for your colours on an even OKLCH lightness ladder, see matching colours, and export them for CSS, Tailwind 4 or 3, SCSS or JSON."},
+		Steps: []string{"Set your colours and names.", "Click a shade to copy it, or a matching colour to add it.", "Pick an export format and copy."},
+		FAQ: []faq{
+			{"Why OKLCH?", "Its lightness matches what eyes see, so the same step looks equally light across colours."},
+			{"Is my colour kept exactly?", "Yes. It takes the step nearest its lightness unchanged."},
+		},
+	},
+	"lorem": {
+		About: []string{"Placeholder text for designs and layouts, as paragraphs, sentences, words or list items, in plain text or HTML."},
+		Steps: []string{"Pick how many and of what.", "Turn HTML on if you need tags.", "Copy, or press New text for a fresh set."},
+		FAQ: []faq{
+			{"What does Lorem ipsum mean?", "It comes from a Latin text by Cicero, scrambled so readers look at the layout, not the words."},
+			{"Is the text random?", "Yes. Press New text for a fresh set. Keep \"Start with Lorem ipsum\" on if you want the classic opening."},
+		},
+	},
+	"slug": {
+		About: []string{"Turn titles into clean, URL-safe slugs. Accents become plain letters, symbols are dropped, and you choose the separator, case and maximum length."},
+		Steps: []string{"Type a title, or many, one per line.", "Pick the separator and options.", "Copy the slugs."},
+		FAQ: []faq{
+			{"What about non-Latin text?", "Letters with accents and common ligatures are converted; other scripts are kept as they are, which modern URLs allow."},
+			{"Why limit the length?", "Short slugs are easier to read and share. The cut happens at a word break, so no word is left half-done."},
+		},
+	},
+	"text-encode": {
+		About: []string{"See text as binary, hex, octal, decimal bytes, Unicode code points, JavaScript escapes, the NATO alphabet, Morse code, ROT13 and Roman numerals at once, or paste any of them to decode."},
+		Steps: []string{"Type text to see every format.", "Copy the one you need.", "Switch to Decode and paste a code to read it back."},
+		FAQ: []faq{
+			{"Which text encoding is used?", "UTF-8 for the byte formats, so emoji and accents work."},
+			{"Is ROT13 encryption?", "No. Anyone can undo it; it only hides spoilers."},
+		},
+	},
+	"har": {
+		About: []string{"Open a HAR file saved from browser DevTools to see every request with status, size, time and a waterfall. It also finds cookies, tokens and passwords in the file and can download a cleaned copy for sharing."},
+		Steps: []string{"In DevTools, open the Network panel and choose Save all as HAR.", "Open or drop the file here and filter the requests.", "Before sharing, press Download cleaned HAR."},
+		FAQ: []faq{
+			{"Is the file uploaded?", "No. It is read on this page only and is never saved or sent."},
+			{"What does cleaning remove?", "Authorization and API key headers, cookies, token and password values in URLs, forms and JSON bodies."},
+		},
+	},
+	"csp": {
+		About: []string{"Check a Content-Security-Policy for unsafe sources, typos, missing directives and deprecated parts, with a plain fix for each. Then copy it as a header, meta tag, nginx or Apache line."},
+		Steps: []string{"Paste a policy, or start from a preset.", "Fix the problems and warnings.", "Pick where it goes and copy it."},
+		FAQ: []faq{
+			{"Header or meta tag?", "Prefer the header. A meta tag cannot set frame-ancestors, report-to or Report-Only."},
+			{"How do I roll it out safely?", "Send it as Content-Security-Policy-Report-Only first and watch the reports."},
+		},
+	},
+	"http-headers": {
+		About: []string{"Make an Authorization: Basic header from a username and password, or read one back. Or paste raw request or response headers to see what each does, find weak security headers and copy them as JSON, cURL or fetch."},
+		Steps: []string{"Pick Basic auth or Read headers.", "Type credentials, or paste headers.", "Copy the header or the format you need."},
+		FAQ: []faq{
+			{"Is Basic auth safe?", "Only over HTTPS. The header is Base64, which anyone can decode."},
+			{"Is anything saved?", "No. Passwords and pasted headers stay on this page and are gone when you leave."},
+		},
+	},
 	"http-status": {
 		About: []string{
 			"Every HTTP response starts with a three-digit status code. The first digit gives the class: 1xx information, 2xx success, 3xx redirect, 4xx a problem with the request, 5xx a problem on the server.",

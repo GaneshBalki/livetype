@@ -5952,3 +5952,835 @@ export async function aesDecrypt(b64, pass, rounds = ENC_ROUNDS) {
     return new TextDecoder().decode(pt);
   } catch { throw new Error('Wrong password, or the encrypted text was changed.'); }
 }
+
+// ---- JavaScript formatter and minifier (5.6) ----
+// jsTokens splits JavaScript or TypeScript into tokens. Strings, template literals (with nested ${}), regex
+// literals and comments are kept whole, so formatting never changes what is inside them.
+// Each token: {t: 'w' word | 'n' number | 's' string | 'r' regex | 'c' comment | 'p' punctuation, v, nl (newlines before), sp (space before)}.
+const JS_PUNCT = ['>>>=', '...', '===', '!==', '**=', '<<=', '>>=', '>>>', '&&=', '||=', '??=', '=>', '==', '!=', '<=', '>=', '&&', '||', '??', '?.', '++', '--', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '**', '<<', '>>'];
+const JS_REGEX_AFTER = new Set('return typeof instanceof in of new delete void throw case do else yield await'.split(' '));
+export function jsTokens(src) {
+  const n = src.length;
+  let i = 0;
+  const err = (msg) => { const line = src.slice(0, i).split('\n').length, e = new Error(msg.replace(/\.$/, '') + ` (line ${line}).`); e.line = line; return e; };
+  // lex reads tokens from i. Nested (inside a template's ${ }), it stops after the } that closes it.
+  const lex = (nested) => {
+    const out = [];
+    let nl = 0, sp = false, depth = 0;
+    const prev = () => { for (let k = out.length - 1; k >= 0; k--) if (out[k].t !== 'c') return out[k]; return null; };
+    const regexOk = () => {
+      const p = prev();
+      if (!p) return true;
+      if (p.t === 'w') return JS_REGEX_AFTER.has(p.v);
+      if (p.t === 'n' || p.t === 's' || p.t === 'r') return false;
+      return !/^[)\]]$/.test(p.v) && p.v !== '++' && p.v !== '--';
+    };
+    while (i < n) {
+      const c = src[i];
+      if (c === '\n') { nl++; i++; continue; }
+      if (/\s/.test(c)) { sp = true; i++; continue; }
+      if (nested && c === '}' && depth === 0) { i++; return out; }
+      const start = i;
+      let t, v;
+      if (c === '/' && src[i + 1] === '/') { const j = src.indexOf('\n', i); i = j < 0 ? n : j; t = 'c'; }
+      else if (c === '/' && src[i + 1] === '*') { const j = src.indexOf('*/', i + 2); if (j < 0) throw err('A /* comment is never closed.'); i = j + 2; t = 'c'; }
+      else if (c === '"' || c === "'") {
+        i++;
+        while (i < n && src[i] !== c) { if (src[i] === '\n') throw err('A string is not closed before the end of its line.'); i += src[i] === '\\' ? 2 : 1; }
+        if (i >= n) throw err('A string is never closed.');
+        i++; t = 's';
+      } else if (c === '`') {
+        i++;
+        for (;;) {
+          if (i >= n) { i = start; throw err('A template literal (`) is never closed.'); }
+          if (src[i] === '\\') { i += 2; continue; }
+          if (src[i] === '`') { i++; break; }
+          if (src[i] === '$' && src[i + 1] === '{') { i += 2; lex(true); continue; }
+          i++;
+        }
+        t = 's';
+      } else if (c === '/' && regexOk()) {
+        i++;
+        let cls = false;
+        while (i < n && (cls || src[i] !== '/')) {
+          if (src[i] === '\n') throw err('A regular expression is not closed before the end of its line.');
+          if (src[i] === '\\') i++; else if (src[i] === '[') cls = true; else if (src[i] === ']') cls = false;
+          i++;
+        }
+        i++;
+        while (i < n && /[a-z]/i.test(src[i])) i++;
+        t = 'r';
+      } else if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1]))) {
+        const m = /^(0[xob][0-9a-f_]+n?|(\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(e[+-]?\d+)?n?)/i.exec(src.slice(i, i + 64));
+        i += m[0].length; t = 'n';
+      } else if (/[\p{L}\p{Nl}$_#@\\]/u.test(c)) {
+        i++;
+        while (i < n && /[\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}$_\u200c\u200d]/u.test(src[i])) i++;
+        t = 'w';
+      } else {
+        v = JS_PUNCT.find((q) => src.startsWith(q, i)) || c;
+        if (v === '?.' && /[0-9]/.test(src[i + 2])) v = '?';
+        if (v === '{') depth++; else if (v === '}') depth--;
+        i += v.length; t = 'p';
+      }
+      out.push({ t, v: v ?? src.slice(start, i), nl, sp: sp || nl > 0 });
+      nl = 0; sp = false;
+    }
+    if (nested) throw err('A ${ in a template literal is never closed.');
+    return out;
+  };
+  return lex(false);
+}
+
+const JS_BIN = new Set(['=', '==', '===', '!=', '!==', '+=', '-=', '*=', '/=', '%=', '**=', '<<=', '>>=', '>>>=', '&=', '|=', '^=', '&&=', '||=', '??=', '&&', '||', '??', '<=', '>=', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '>>>', '=>']);
+const wordy = (k) => k && (k.t === 'w' || k.t === 'n');
+
+// jsFormat lays code out with one statement per line, blocks indented and spaces around operators.
+// Short object literals ({ a, b }) stay on one line; blank lines in the source are kept (one at most).
+// Returns the text, or throws an Error for an unclosed string, comment or regex.
+export function jsFormat(src, indent = '  ') {
+  const tk = jsTokens(src);
+  // Angle brackets that look like generics (Array<string>, Map<K, V[]>) stay tight; all others are comparisons.
+  const gen = new Set();
+  for (let k = 1; k < tk.length; k++) {
+    if (tk[k].v !== '<' || tk[k].t !== 'p' || tk[k].sp || tk[k - 1].t !== 'w') continue;
+    let d = 0;
+    for (let j = k; j < Math.min(tk.length, k + 24); j++) {
+      const y = tk[j];
+      if (y.t === 'p' && (y.v === '<')) d++;
+      else if (y.t === 'p' && (y.v === '>' || y.v === '>>')) { d -= y.v.length; if (d <= 0) { if (d === 0) for (let q = k; q <= j; q++) if (/^(<|>|>>)$/.test(tk[q].v)) gen.add(q); break; } }
+      else if (!(y.t === 'w' || (y.t === 'p' && /^[,.[\]|&?]$/.test(y.v)) || y.t === 's')) break;
+    }
+  }
+  let out = '', depth = 0, line = '', ternary = 0, glue = true;
+  const stack = []; // '(' | '[' | '{' block | 'o' one-line object | 'O' multi-line object
+  const cases = []; // per open bracket: is a case body indented inside it
+  const flush = () => { if (line.trim()) out += indent.repeat(Math.max(depth, 0)) + line.trimEnd() + '\n'; line = ''; glue = true; };
+  const top = () => stack[stack.length - 1];
+  const put = (s, space) => { if (space && line && !glue && !line.endsWith(' ')) line += ' '; line += s; glue = false; };
+  const tight = (s) => { line = line.replace(/ $/, '') + s; glue = false; };
+  const short = (k) => {
+    let d = 0, len = 0;
+    for (let j = k; j < tk.length; j++) {
+      const x = tk[j];
+      if (x.t === 'c' || (x.t === 'p' && x.v === ';')) return false;
+      if (x.t === 'w' && /^(function|return|if|for|while|const|let|var|class)$/.test(x.v)) return false;
+      if (x.t === 'p' && x.v === '{' && ++d > 1) return false;
+      if (x.t === 'p' && x.v === '}' && --d === 0) return len <= 60;
+      len += x.v.length + 2;
+    }
+    return false;
+  };
+  for (let k = 0; k < tk.length; k++) {
+    const x = tk[k], p = tk[k - 1], nx = tk[k + 1], v = x.v;
+    if (x.nl > 1 && k && !line.trim() && (top() === '{' || !stack.length) && out && !out.endsWith('\n\n') && !out.endsWith('{\n')) out += '\n';
+    if (x.t === 'c') {
+      if (!x.nl && !line.trim() && out.endsWith('\n') && k) { out = out.slice(0, -1) + ' ' + v + '\n'; continue; } // trailing comment stays on its line
+      if (x.nl && line.trim()) flush();
+      put(v, true);
+      if (v.startsWith('//') || x.nl || !nx || nx.nl) flush();
+      continue;
+    }
+    if (x.t !== 'p') { // word, number, string, regex
+      if (x.t === 'w' && (v === 'case' || v === 'default') && p?.v !== 'export' && p?.v !== '.' && cases[stack.length - 1]) { flush(); depth--; cases[stack.length - 1] = false; }
+      put(v, true);
+      continue;
+    }
+    if (v === '{') {
+      const blockish = !p || (p.t === 'p' && /^[)\];{}]$/.test(p.v)) || p.v === '=>' || (p.t === 'w' && !/^(return|import|export|from|in|of|case|default|typeof|await|yield|throw)$/.test(p.v));
+      const objCtx = !blockish || (p.t === 'p' && /^[(\[,=:?]$/.test(p.v)) || (p.t === 'w' && /^(import|export|from|return)$/.test(p.v));
+      if (objCtx && short(k)) { stack.push('o'); put('{', !(p && p.t === 'p' && /^[([]$/.test(p.v))); if (nx.v !== '}') line += ' '; glue = true; continue; }
+      stack.push(objCtx ? 'O' : '{'); cases[stack.length - 1] = false;
+      put('{', !(p && p.t === 'p' && /^[([]$/.test(p.v)));
+      if (nx && nx.t === 'p' && nx.v === '}') continue;
+      flush(); depth++;
+      continue;
+    }
+    if (v === '}') {
+      if (cases[stack.length - 1]) { flush(); depth--; cases[stack.length - 1] = false; }
+      const was = stack.pop();
+      if (was === 'o') tight(p && p.v === '{' ? '}' : ' }');
+      else if (p && p.t === 'p' && p.v === '{') tight('}');
+      else { flush(); depth--; line = '}'; glue = false; }
+      const joins = nx && ((nx.t === 'w' && /^(else|catch|finally)$/.test(nx.v)) || (nx.t === 'w' && nx.v === 'while' && was === '{' && tk.slice(0, k).reverse().find((t) => t.v === 'do')));
+      if (joins) { line += ' '; glue = true; continue; }
+      if (was === 'o' || (nx && nx.t === 'p' && /^[),;.\]?:]$|^\?\.$|^\?\?$|^(\|\||&&)$/.test(nx.v)) || (stack.length && /^[(\[]$/.test(top()))) continue;
+      flush();
+      continue;
+    }
+    if (v === '(' || v === '[') {
+      const kw = p && p.t === 'w' && /^(if|for|while|switch|catch|return|typeof|await|yield|in|of|case|delete|void|throw|new|else|do|instanceof|async|extends)$/.test(p.v);
+      const afterOp = p && p.t === 'p' && !/^[)\]]$/.test(p.v);
+      put(v, kw || (afterOp && !glue && p.v !== '!' && p.v !== '~' && p.v !== '...')); stack.push(v); glue = true; continue;
+    }
+    if (v === ')' || v === ']') { stack.pop(); tight(v); continue; }
+    if (v === ';') { tight(';'); if (top() === '(') { line += ' '; glue = true; } else flush(); continue; }
+    if (v === ',') { tight(','); if (top() === '{' || top() === 'O') flush(); else { line += ' '; glue = true; } continue; }
+    if (v === '.' || v === '?.') { tight(v); glue = true; continue; }
+    if (v === '!' || v === '~' || v === '...' || v === '@' || v === '#') { put(v, true); glue = true; continue; }
+    if (v === '++' || v === '--') { if (p && (p.t !== 'p' || /^[)\]]$/.test(p.v)) && !x.nl) tight(v); else { put(v, true); glue = true; } continue; }
+    if ((v === '+' || v === '-') && !(p && (p.t !== 'p' || /^[)\]}]$/.test(p.v)))) { put(v, true); glue = true; continue; } // unary
+    if (gen.has(k)) { tight(v); glue = v === '<'; continue; }
+    if (v === '?') { ternary++; put('?', true); line += ' '; glue = true; continue; }
+    if (v === ':') {
+      if (ternary) { ternary--; put(':', true); line += ' '; glue = true; continue; }
+      tight(':');
+      const back = tk.slice(Math.max(0, k - 6), k).map((t) => t.v);
+      if ((top() === '{' || !stack.length) && (back.includes('case') || back.includes('default'))) { flush(); depth++; cases[stack.length - 1] = true; continue; }
+      line += ' '; glue = true; continue;
+    }
+    put(v, true); line += ' '; glue = true; // binary operators, =>, < and >
+  }
+  flush();
+  return out.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
+// jsMinify drops comments (keeping /*! licence comments) and spaces. A line break stays wherever removing it could
+// change the meaning through automatic semicolons, so the result always behaves like the source.
+export function jsMinify(src) {
+  const tk = jsTokens(src);
+  let out = '';
+  let last = null;
+  const safeAfter = (p) => p.t === 'p' && /^[{;,(\[=:?&|!~^%*<>]$|^(=>|==|===|!=|!==|<=|>=|&&|\|\||\?\?|\+=|-=|\*=|\/=|\.\.\.|\?\.|\.)$/.test(p.v);
+  const safeBefore = (x) => x.t === 'p' && /^[)\]},;.:?=]$|^(=>|==|===|!=|!==|\?\?|&&|\|\||\?\.)$/.test(x.v);
+  for (const x of tk) {
+    if (x.t === 'c') { if (x.v.startsWith('/*!')) { out += (out && !out.endsWith('\n') ? '\n' : '') + x.v + '\n'; last = null; } continue; }
+    if (last) {
+      if (x.nl && !safeAfter(last) && !safeBefore(x)) out += '\n';
+      else if ((wordy(last) || last.t === 'r' || last.t === 's') && wordy(x)) out += ' ';
+      else if (wordy(last) && last.t === 'n' && x.v === '.') out += ' ';
+      else if (last.t === 'p' && x.t === 'p' && /[+-]$/.test(last.v) && /^[+-]/.test(x.v)) out += ' ';
+      else if (last.t === 'p' && last.v === '/' && x.t === 'r') out += ' ';
+    }
+    out += x.v;
+    last = x;
+  }
+  return out.trim();
+}
+
+// ---- Lorem ipsum ----
+const LOREM_W = ('lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua enim ad minim veniam quis nostrud exercitation ullamco laboris nisi aliquip ex ea commodo consequat duis aute irure in reprehenderit voluptate velit esse cillum fugiat nulla pariatur excepteur sint occaecat cupidatat non proident sunt culpa qui officia deserunt mollit anim id est laborum ' +
+  'curabitur pretium tincidunt lacus nunc pulvinar sapien ligula viverra vitae congue eu consequat ac felis donec et odio pellentesque diam volutpat commodo amet massa vitae tortor condimentum lacinia quis vel eros donec ac odio tempor orci dapibus ultrices iaculis nunc mattis enim ut tellus elementum sagittis vitae et leo duis ut diam quam nulla porttitor massa id neque aliquam vestibulum morbi blandit cursus risus at ultrices mi tempus imperdiet nulla malesuada pellentesque elit eget gravida cum sociis natoque penatibus magnis dis parturient montes nascetur ridiculus mus mauris vitae ultricies leo integer malesuada nunc vel risus commodo viverra maecenas accumsan lacus vel facilisis').split(' ');
+const LOREM_START = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit';
+// loremIpsum: {count, unit 'paragraphs' | 'sentences' | 'words' | 'list', classic (start with "Lorem ipsum…"), html, rand}.
+// rand is a function returning [0, 1) so tests can pass a fixed one.
+export function loremIpsum({ count = 3, unit = 'paragraphs', classic = true, html = false, rand = Math.random } = {}) {
+  const pick = () => LOREM_W[Math.floor(rand() * LOREM_W.length)];
+  const span = (a, b) => a + Math.floor(rand() * (b - a + 1));
+  const sentence = (first) => {
+    const n = span(7, 16), w = [];
+    for (let i = 0; i < n; i++) w.push(pick());
+    if (n > 9 && rand() < 0.5) w[span(3, n - 4)] += ',';
+    let s = w.join(' ');
+    if (first) s = LOREM_START + (rand() < 0.5 ? ', ' + w.slice(0, span(3, 6)).join(' ') : '');
+    return s[0].toUpperCase() + s.slice(1).replace(/,$/, '') + '.';
+  };
+  const para = (first) => Array.from({ length: span(4, 7) }, (_, i) => sentence(first && i === 0)).join(' ');
+  count = Math.max(1, Math.min(+count || 1, unit === 'words' ? 10000 : 500));
+  if (unit === 'words') {
+    const w = Array.from({ length: count }, pick);
+    if (classic) LOREM_START.toLowerCase().replace(',', '').split(' ').slice(0, count).forEach((x, i) => { w[i] = x; });
+    const s = w.join(' ');
+    const t = s[0].toUpperCase() + s.slice(1) + '.';
+    return html ? `<p>${t}</p>` : t;
+  }
+  if (unit === 'sentences') {
+    const t = Array.from({ length: count }, (_, i) => sentence(classic && i === 0)).join(' ');
+    return html ? `<p>${t}</p>` : t;
+  }
+  if (unit === 'list') {
+    const items = Array.from({ length: count }, (_, i) => sentence(classic && i === 0).replace(/\.$/, ''));
+    return html ? `<ul>\n${items.map((x) => `  <li>${x}</li>`).join('\n')}\n</ul>` : items.map((x) => '- ' + x).join('\n');
+  }
+  const ps = Array.from({ length: count }, (_, i) => para(classic && i === 0));
+  return html ? ps.map((p) => `<p>${p}</p>`).join('\n\n') : ps.join('\n\n');
+}
+
+// ---- Slugs ----
+const SLUG_MAP = { ß: 'ss', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ø: 'o', Ø: 'O', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'TH', ł: 'l', Ł: 'L', ı: 'i', ħ: 'h', ŧ: 't', ĸ: 'k', ŋ: 'ng' };
+// slugify: "Héllo, Wörld & Co!" -> "hello-world-and-co". Options: sep, lower, max (cut at a word boundary), and ('and' for &, '' drops it).
+export function slugify(s, { sep = '-', lower = true, max = 0, and = 'and' } = {}) {
+  let t = String(s).replace(/[ßæÆœŒøØđĐðÐþÞłŁıħŧĸŋ]/g, (c) => SLUG_MAP[c]).normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  t = t.replace(/&/g, and ? ` ${and} ` : ' ').replace(/['’]/g, '');
+  if (lower) t = t.toLowerCase();
+  const words = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  let out = words.join(sep);
+  if (max > 0 && out.length > max) {
+    out = '';
+    for (const w of words) { const next = out ? out + sep + w : w; if (next.length > max) break; out = next; }
+    if (!out) out = words[0].slice(0, max);
+  }
+  return out;
+}
+
+// ---- Meta tags ----
+const metaEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// metaTags builds the head tags for search and link previews. f: {title, desc, url, image, imageAlt, site, type, twitter, theme, locale}.
+export function metaTags(f) {
+  const L = [];
+  const add = (cond, s) => { if (cond) L.push(s); };
+  add(f.title, `<title>${metaEsc(f.title)}</title>`);
+  add(f.desc, `<meta name="description" content="${metaEsc(f.desc)}">`);
+  add(f.url, `<link rel="canonical" href="${metaEsc(f.url)}">`);
+  add(f.theme, `<meta name="theme-color" content="${metaEsc(f.theme)}">`);
+  L.push('', '<!-- Open Graph -->');
+  L.push(`<meta property="og:type" content="${metaEsc(f.type || 'website')}">`);
+  add(f.site, `<meta property="og:site_name" content="${metaEsc(f.site)}">`);
+  add(f.title, `<meta property="og:title" content="${metaEsc(f.title)}">`);
+  add(f.desc, `<meta property="og:description" content="${metaEsc(f.desc)}">`);
+  add(f.url, `<meta property="og:url" content="${metaEsc(f.url)}">`);
+  add(f.image, `<meta property="og:image" content="${metaEsc(f.image)}">`);
+  add(f.image && f.imageAlt, `<meta property="og:image:alt" content="${metaEsc(f.imageAlt)}">`);
+  add(f.locale, `<meta property="og:locale" content="${metaEsc(f.locale)}">`);
+  L.push('', '<!-- Twitter / X -->');
+  L.push(`<meta name="twitter:card" content="${f.image ? 'summary_large_image' : 'summary'}">`);
+  add(f.twitter, `<meta name="twitter:site" content="${metaEsc('@' + String(f.twitter || '').replace(/^@/, ''))}">`);
+  add(f.title, `<meta name="twitter:title" content="${metaEsc(f.title)}">`);
+  add(f.desc, `<meta name="twitter:description" content="${metaEsc(f.desc)}">`);
+  add(f.image, `<meta name="twitter:image" content="${metaEsc(f.image)}">`);
+  return L.join('\n').replace(/\n\n<!-- [^>]+-->\n?$/g, '');
+}
+// metaCheck: advice on lengths and URLs, as [{level: 'warn' | 'info' | 'ok', msg}].
+export function metaCheck(f) {
+  const r = [], len = (s) => [...(s || '')].length;
+  const abs = (u) => /^https?:\/\/[^/\s]+\.[^/\s]+/i.test(u);
+  if (!f.title) r.push({ level: 'warn', msg: 'Add a title: it is the headline in search results and link previews.' });
+  else if (len(f.title) > 60) r.push({ level: 'warn', msg: `The title is ${len(f.title)} characters; search results usually cut it near 60.` });
+  else if (len(f.title) < 15) r.push({ level: 'info', msg: 'The title is short; 30 to 60 characters usually works best.' });
+  if (!f.desc) r.push({ level: 'warn', msg: 'Add a description: without one, search engines pick text from the page.' });
+  else if (len(f.desc) > 160) r.push({ level: 'warn', msg: `The description is ${len(f.desc)} characters; it is usually cut near 160.` });
+  else if (len(f.desc) < 70) r.push({ level: 'info', msg: 'The description is short; 70 to 160 characters gives previews more to show.' });
+  if (f.url && !abs(f.url)) r.push({ level: 'warn', msg: 'The page URL should be a full address starting with https://.' });
+  if (!f.image) r.push({ level: 'info', msg: 'Add an image to get a large preview card when the link is shared.' });
+  else if (!abs(f.image)) r.push({ level: 'warn', msg: 'The image must be a full https:// address; most apps ignore relative paths.' });
+  else if (/^http:/i.test(f.image)) r.push({ level: 'warn', msg: 'Use https:// for the image; some apps refuse plain http.' });
+  if (f.image && !f.imageAlt) r.push({ level: 'info', msg: 'Add image alt text for screen readers.' });
+  if (!r.some((x) => x.level === 'warn')) r.unshift({ level: 'ok', msg: 'Ready to paste into your page’s <head>.' });
+  return r;
+}
+// metaRead pulls the fields back out of pasted HTML (a whole page or just its head).
+export function metaRead(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const m = (sel) => doc.querySelector(sel)?.getAttribute('content')?.trim() || '';
+  return {
+    title: m('meta[property="og:title"]') || doc.querySelector('title')?.textContent.trim() || m('meta[name="twitter:title"]'),
+    desc: m('meta[name="description"]') || m('meta[property="og:description"]'),
+    url: doc.querySelector('link[rel="canonical"]')?.getAttribute('href') || m('meta[property="og:url"]'),
+    image: m('meta[property="og:image"]') || m('meta[name="twitter:image"]'),
+    imageAlt: m('meta[property="og:image:alt"]'),
+    site: m('meta[property="og:site_name"]'),
+    type: m('meta[property="og:type"]') || 'website',
+    twitter: m('meta[name="twitter:site"]'),
+    theme: m('meta[name="theme-color"]'),
+    locale: m('meta[property="og:locale"]'),
+  };
+}
+
+// ---- Content Security Policy ----
+const CSP_FETCH = 'default-src script-src script-src-elem script-src-attr style-src style-src-elem style-src-attr img-src font-src connect-src media-src object-src frame-src child-src worker-src manifest-src prefetch-src fenced-frame-src'.split(' ');
+const CSP_OTHER = 'base-uri form-action frame-ancestors sandbox upgrade-insecure-requests block-all-mixed-content report-uri report-to require-trusted-types-for trusted-types plugin-types navigate-to webrtc'.split(' ');
+export const CSP_DIRECTIVES = [...CSP_FETCH, ...CSP_OTHER];
+const lev = (a, b) => { const d = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = t; } } return d[b.length]; };
+// cspParse reads a policy from a header value, a "Content-Security-Policy: ..." line or a <meta> tag.
+// Returns {directives: [{name, values, dup}], reportOnly}.
+export function cspParse(text) {
+  let s = text.trim(), reportOnly = false;
+  const meta = /<meta[^>]+content\s*=\s*(["'])([\s\S]*?)\1/i.exec(s);
+  if (meta) s = meta[2].replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const head = /^\s*(?:add_header\s+|Header\s+(?:always\s+)?set\s+)?["']?(content-security-policy(-report-only)?)["']?\s*:?\s*/i.exec(s);
+  if (head) { reportOnly = !!head[2]; s = s.slice(head[0].length); }
+  const q = /^(["'])([\s\S]*)\1\s*(always)?\s*;?\s*$/.exec(s);
+  if (q) s = q[2];
+  const seen = new Set(), directives = [];
+  for (const part of s.split(';')) {
+    const w = part.trim().split(/\s+/).filter(Boolean);
+    if (!w.length) continue;
+    const name = w[0].toLowerCase();
+    directives.push({ name, values: w.slice(1), dup: seen.has(name) });
+    seen.add(name);
+  }
+  return { directives, reportOnly };
+}
+// cspCheck: findings as [{level: 'bad' | 'warn' | 'info', directive, msg}], worst first.
+export function cspCheck(text) {
+  const { directives, reportOnly } = cspParse(text), r = [];
+  if (!directives.length) return { directives, findings: [], reportOnly };
+  const live = new Map(directives.filter((d) => !d.dup).map((d) => [d.name, d.values]));
+  const add = (level, directive, msg) => r.push({ level, directive, msg });
+  for (const d of directives) {
+    if (d.dup) add('warn', d.name, `${d.name} appears twice; browsers ignore the second one.`);
+    else if (!CSP_DIRECTIVES.includes(d.name)) {
+      const near = CSP_DIRECTIVES.find((k) => lev(k, d.name) <= 2);
+      add('bad', d.name, near ? `Unknown directive "${d.name}". Did you mean ${near}? Browsers skip it as written.` : `Unknown directive "${d.name}"; browsers skip it.`);
+    }
+    for (const v of d.values) if (/^(self|none|unsafe-inline|unsafe-eval|strict-dynamic|unsafe-hashes|wasm-unsafe-eval|report-sample)$/i.test(v)) add('bad', d.name, `${v} must be in single quotes: '${v}'. Without them it means a host named "${v}".`);
+  }
+  const script = live.get('script-src') ?? live.get('default-src');
+  const scriptFrom = live.has('script-src') ? 'script-src' : 'default-src';
+  if (!live.has('default-src')) add('warn', 'default-src', 'No default-src: anything without its own directive (fonts, frames, connections…) is allowed from anywhere.');
+  if (!script) add('bad', 'script-src', 'Scripts are not limited at all: add script-src (or default-src).');
+  else {
+    const nonce = script.some((v) => /^'(nonce-|sha(256|384|512)-)/i.test(v)), dyn = script.includes("'strict-dynamic'");
+    if (script.includes("'unsafe-inline'") && !nonce) add('bad', scriptFrom, "'unsafe-inline' lets injected <script> tags and onclick= handlers run, which undoes most of the protection. Use nonces or hashes.");
+    else if (script.includes("'unsafe-inline'")) add('info', scriptFrom, "'unsafe-inline' is ignored here because a nonce or hash is present; it only helps very old browsers.");
+    if (script.includes("'unsafe-eval'")) add('warn', scriptFrom, "'unsafe-eval' allows eval() and new Function(), a common path from injected text to running code.");
+    if (script.some((v) => v === '*' || /^(https?|data|blob):$/i.test(v))) add('bad', scriptFrom, `Scripts may load from ${script.filter((v) => v === '*' || /:$/.test(v)).join(' ')}, which lets an attacker load code from almost anywhere.`);
+    if (script.some((v) => /^\*\./.test(v) || /(googleapis|gstatic|cloudflare|jsdelivr|unpkg|cdnjs)\./i.test(v)) && !dyn && !nonce) add('warn', scriptFrom, 'Shared CDN or wildcard hosts often serve old libraries that can be abused to bypass the policy. Prefer nonces with \'strict-dynamic\'.');
+    if (dyn && !nonce) add('warn', scriptFrom, "'strict-dynamic' needs a nonce or hash to have anything to trust.");
+  }
+  const obj = live.get('object-src') ?? live.get('default-src');
+  if (!obj || !(obj.length === 1 && obj[0] === "'none'")) add('warn', 'object-src', "Set object-src 'none' so old plugin content (<object>, <embed>) cannot run code.");
+  if (!live.has('base-uri')) add('warn', 'base-uri', "Add base-uri 'none' (or 'self'): an injected <base> tag can redirect every relative script URL.");
+  if (!live.has('frame-ancestors') && !reportOnly) add('info', 'frame-ancestors', "No frame-ancestors: other sites may put this page in a frame (clickjacking). Add frame-ancestors 'none' or 'self'. It does not work in a <meta> tag.");
+  if (!live.has('form-action')) add('info', 'form-action', 'No form-action: an injected form could post to any site. Add form-action \'self\'.');
+  for (const [k, v] of live) if (k !== 'script-src' && k !== 'default-src' && CSP_FETCH.includes(k) && v.includes('*')) add('info', k, `${k} allows any host (*).`);
+  if (live.has('style-src') && live.get('style-src').includes("'unsafe-inline'")) add('info', 'style-src', "style-src 'unsafe-inline' is common and much less risky than for scripts, but it allows CSS injection.");
+  if (live.has('report-uri') && !live.has('report-to')) add('info', 'report-uri', 'report-uri still works but is deprecated; newer browsers prefer report-to.');
+  if (live.has('block-all-mixed-content')) add('info', 'block-all-mixed-content', 'block-all-mixed-content is deprecated; browsers now upgrade or block mixed content by themselves.');
+  if (reportOnly) add('info', '', 'This is Report-Only: browsers log problems but block nothing.');
+  const order = { bad: 0, warn: 1, info: 2 };
+  r.sort((a, b) => order[a.level] - order[b.level]);
+  return { directives, findings: r, reportOnly };
+}
+// cspAs writes the policy for a server or a page. how: 'header' | 'meta' | 'nginx' | 'apache' | 'lines'.
+export function cspAs(text, how) {
+  const { directives, reportOnly } = cspParse(text);
+  const v = directives.filter((d) => !d.dup).map((d) => [d.name, ...d.values].join(' ')).join('; ');
+  const name = 'Content-Security-Policy' + (reportOnly ? '-Report-Only' : '');
+  if (!v) return '';
+  if (how === 'meta') return `<meta http-equiv="Content-Security-Policy" content="${v.replace(/"/g, '&quot;')}">`;
+  if (how === 'nginx') return `add_header ${name} "${v}" always;`;
+  if (how === 'apache') return `Header always set ${name} "${v}"`;
+  if (how === 'lines') return directives.filter((d) => !d.dup).map((d) => [d.name, ...d.values].join(' ') + ';').join('\n');
+  return `${name}: ${v}`;
+}
+export const CSP_PRESETS = {
+  strict: "default-src 'self'; script-src 'nonce-{RANDOM}' 'strict-dynamic'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  static: "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests",
+  api: "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+};
+
+// ---- docker run to Compose ----
+const yq = (s) => (/^[A-Za-z0-9_./~][\w./@:=+~-]*$/.test(s) && !/^(true|false|yes|no|on|off|null|y|n)$/i.test(s) && !/^[\d.:+-]+$/.test(s) && !/:$/.test(s) ? s : JSON.stringify(s));
+// dockerRunParse turns one docker run (or podman run) command into a service. Returns {name, svc, volumes, networks, notes}.
+const DR_BOOL = new Set(['-d', '--detach', '-i', '--interactive', '-t', '--tty', '--rm', '--privileged', '--init', '--read-only', '-P', '--publish-all', '--sig-proxy']);
+function dockerRunOne(words) {
+  let k = words.findIndex((w) => w === 'run');
+  if (k < 0) throw new Error('This is not a docker run command.');
+  const svc = {}, notes = [], volumes = new Set(), networks = new Set();
+  const list = (key, v) => { (svc[key] ||= []).push(v); };
+  let name = '', image = '', i = k + 1;
+  const flags = [];
+  while (i < words.length) {
+    let w = words[i];
+    if (!w.startsWith('-') || w === '-') break;
+    if (w === '--') { i++; break; }
+    let val;
+    if (w.startsWith('--') && w.includes('=')) { val = w.slice(w.indexOf('=') + 1); w = w.slice(0, w.indexOf('=')); }
+    else if (/^-[a-zA-Z]{2,}$/.test(w)) { // -dit, or -p8080:80 style
+      const chars = [...w.slice(1)];
+      if (chars.every((c) => DR_BOOL.has('-' + c))) { chars.forEach((c) => flags.push(['-' + c])); i++; continue; }
+      val = w.slice(2); w = w.slice(0, 2);
+    }
+    if (DR_BOOL.has(w)) { flags.push([w]); i++; continue; }
+    if (val === undefined) { val = words[i + 1]; i += 2; } else i++;
+    if (val === undefined) throw new Error(`${w} needs a value.`);
+    flags.push([w, val]);
+  }
+  image = words[i] || '';
+  if (!image) throw new Error('No image name was found after the options.');
+  const cmd = words.slice(i + 1);
+  for (const [f, v] of flags) {
+    switch (f) {
+      case '--name': name = v; svc.container_name = v; break;
+      case '-p': case '--publish': list('ports', v); break;
+      case '--expose': list('expose', v); break;
+      case '-v': case '--volume': {
+        const src = v.split(':')[0];
+        if (v.includes(':') && !/^[./~$]/.test(src) && !/^[a-zA-Z]:\\/.test(src)) volumes.add(src);
+        list('volumes', v); break;
+      }
+      case '--mount': {
+        const o = Object.fromEntries(v.split(',').map((p) => { const [a, ...b] = p.split('='); return [a, b.join('=') || 'true']; }));
+        const m = { type: o.type || 'volume' };
+        if (o.source || o.src) m.source = o.source || o.src;
+        m.target = o.target || o.destination || o.dst;
+        if (o.readonly || o.ro) m.read_only = true;
+        if (m.type === 'volume' && m.source) volumes.add(m.source);
+        list('volumes', m); break;
+      }
+      case '--tmpfs': list('tmpfs', v); break;
+      case '-e': case '--env': list('environment', v); break;
+      case '--env-file': list('env_file', v); break;
+      case '-l': case '--label': list('labels', v); break;
+      case '--restart': svc.restart = v; break;
+      case '--network': case '--net':
+        if (/^(bridge|host|none)$/.test(v) || v.startsWith('container:')) svc.network_mode = v; else { list('networks', v); networks.add(v); }
+        break;
+      case '--network-alias': notes.push(`--network-alias ${v}: add it under networks.<name>.aliases.`); break;
+      case '-w': case '--workdir': svc.working_dir = v; break;
+      case '-u': case '--user': svc.user = v; break;
+      case '-h': case '--hostname': svc.hostname = v; break;
+      case '--entrypoint': svc.entrypoint = v; break;
+      case '--cap-add': list('cap_add', v); break;
+      case '--cap-drop': list('cap_drop', v); break;
+      case '--device': list('devices', v); break;
+      case '--dns': list('dns', v); break;
+      case '--add-host': list('extra_hosts', v); break;
+      case '--security-opt': list('security_opt', v); break;
+      case '--sysctl': list('sysctls', v); break;
+      case '--ulimit': { const [a, b] = v.split('='); (svc.ulimits ||= {})[a] = b && b.includes(':') ? { soft: +b.split(':')[0], hard: +b.split(':')[1] } : +b; break; }
+      case '-m': case '--memory': svc.mem_limit = v; break;
+      case '--memory-reservation': svc.mem_reservation = v; break;
+      case '--cpus': svc.cpus = v; break;
+      case '--shm-size': svc.shm_size = v; break;
+      case '--pid': svc.pid = v; break;
+      case '--ipc': svc.ipc = v; break;
+      case '--platform': svc.platform = v; break;
+      case '--pull': svc.pull_policy = v; break;
+      case '--stop-signal': svc.stop_signal = v; break;
+      case '--stop-timeout': svc.stop_grace_period = v + 's'; break;
+      case '--log-driver': (svc.logging ||= {}).driver = v; break;
+      case '--log-opt': { const [a, ...b] = v.split('='); ((svc.logging ||= {}).options ||= {})[a] = b.join('='); break; }
+      case '--health-cmd': (svc.healthcheck ||= {}).test = ['CMD-SHELL', v]; break;
+      case '--health-interval': (svc.healthcheck ||= {}).interval = v; break;
+      case '--health-timeout': (svc.healthcheck ||= {}).timeout = v; break;
+      case '--health-retries': (svc.healthcheck ||= {}).retries = +v; break;
+      case '--health-start-period': (svc.healthcheck ||= {}).start_period = v; break;
+      case '--gpus': svc.deploy = { resources: { reservations: { devices: [{ driver: 'nvidia', count: v === 'all' ? 'all' : +v || 1, capabilities: ['gpu'] }] } } }; break;
+      case '--link': list('links', v); notes.push('--link is a legacy feature; services on the same Compose network already reach each other by name.'); break;
+      case '-i': case '--interactive': svc.stdin_open = true; break;
+      case '-t': case '--tty': svc.tty = true; break;
+      case '--privileged': svc.privileged = true; notes.push('privileged: true gives the container nearly full access to the host. Keep it only if you need it.'); break;
+      case '--init': svc.init = true; break;
+      case '--read-only': svc.read_only = true; break;
+      case '-d': case '--detach': case '--rm': case '--sig-proxy': break;
+      case '-P': case '--publish-all': notes.push('-P (publish all) has no Compose twin; list the ports you need under ports.'); break;
+      default: notes.push(`${f}${v !== undefined ? ' ' + v : ''} was not converted; add it by hand if you need it.`);
+    }
+  }
+  if (flags.some(([f]) => f === '--rm')) notes.push('--rm is dropped: Compose removes containers with docker compose down.');
+  svc.image = image;
+  if (cmd.length) svc.command = cmd;
+  const base = image.split('/').pop().split(/[:@]/)[0];
+  return { name: slugify(name || base, { sep: '-' }) || 'app', svc, volumes, networks, notes };
+}
+// yamlOut: a small YAML writer for the shapes above (strings, numbers, booleans, lists, objects).
+function yamlOut(v, ind) {
+  const pad = '  '.repeat(ind);
+  if (Array.isArray(v)) return v.map((x) => (x && typeof x === 'object' ? `${pad}- ${yamlOut(x, ind + 1).trimStart()}` : `${pad}- ${typeof x === 'string' ? yq(x) : x}`)).join('\n');
+  return Object.entries(v).map(([k, x]) => {
+    if (x && typeof x === 'object') return Object.keys(x).length || x.length ? `${pad}${k}:\n${yamlOut(x, ind + 1)}` : `${pad}${k}: {}`;
+    return `${pad}${k}: ${typeof x === 'string' ? yq(x) : x}`;
+  }).join('\n');
+}
+const DR_ORDER = ['image', 'container_name', 'hostname', 'platform', 'pull_policy', 'restart', 'entrypoint', 'command', 'working_dir', 'user', 'ports', 'expose', 'environment', 'env_file', 'volumes', 'tmpfs', 'networks', 'network_mode', 'links', 'extra_hosts', 'dns', 'labels', 'healthcheck', 'logging', 'cap_add', 'cap_drop', 'devices', 'security_opt', 'sysctls', 'ulimits', 'privileged', 'init', 'read_only', 'stdin_open', 'tty', 'pid', 'ipc', 'shm_size', 'mem_limit', 'mem_reservation', 'cpus', 'stop_signal', 'stop_grace_period', 'deploy'];
+// dockerRunToCompose: one or more docker run commands (one per line, or joined with && or ;) to a compose.yaml.
+// Returns {yaml, notes, count} or {error}.
+export function dockerRunToCompose(text) {
+  const cmds = text.replace(/\\\r?\n/g, ' ').split(/\n|&&|;(?=\s*(?:sudo\s+)?(?:docker|podman))/).map((s) => s.trim()).filter((s) => s && !s.startsWith('#'));
+  if (!cmds.length) return { error: 'Paste a docker run command.' };
+  const services = {}, vols = new Set(), nets = new Set(), notes = [];
+  try {
+    for (const c of cmds) {
+      const w = shellWords(c);
+      while (w[0] === 'sudo' || w[0] === '$') w.shift();
+      if (!/^(docker|podman)$/.test(w[0])) throw new Error(`"${c.slice(0, 40)}" does not start with docker or podman.`);
+      if (w[1] === 'container') w.splice(1, 1);
+      if (w[1] !== 'run') throw new Error(`Only docker run commands can be converted (found "${w[0]} ${w[1] || ''}").`);
+      const r = dockerRunOne(w);
+      let name = r.name, n = 2;
+      while (services[name]) name = `${r.name}-${n++}`;
+      services[name] = Object.fromEntries(DR_ORDER.filter((k) => k in r.svc).map((k) => [k, r.svc[k]]));
+      r.volumes.forEach((v) => vols.add(v)); r.networks.forEach((v) => nets.add(v));
+      notes.push(...r.notes.map((x) => (cmds.length > 1 ? `${name}: ${x}` : x)));
+    }
+  } catch (e) { return { error: e.message }; }
+  let y = 'services:\n' + yamlOut(services, 1);
+  if (vols.size) y += '\n\nvolumes:\n' + [...vols].map((v) => `  ${yq(v)}:`).join('\n');
+  if (nets.size) y += '\n\nnetworks:\n' + [...nets].map((v) => `  ${yq(v)}:\n    external: true`).join('\n');
+  if (nets.size) notes.push('Networks are marked external because docker run expects them to exist already. Remove "external: true" to let Compose create them.');
+  return { yaml: y + '\n', notes, count: cmds.length };
+}
+
+// ---- Easing ----
+// bezierParse reads "cubic-bezier(.17,.67,.83,.67)", four bare numbers, or a keyword. x values must be 0 to 1.
+export const EASE_KEYWORDS = { linear: [0, 0, 1, 1], ease: [0.25, 0.1, 0.25, 1], 'ease-in': [0.42, 0, 1, 1], 'ease-out': [0, 0, 0.58, 1], 'ease-in-out': [0.42, 0, 0.58, 1] };
+export function bezierParse(s) {
+  const t = s.trim().toLowerCase().replace(/;$/, '');
+  if (EASE_KEYWORDS[t]) return EASE_KEYWORDS[t];
+  const m = /^(?:cubic-bezier\()?\s*([-\d.e]+)\s*[,\s]\s*([-\d.e]+)\s*[,\s]\s*([-\d.e]+)\s*[,\s]\s*([-\d.e]+)\s*\)?$/.exec(t);
+  if (!m) return null;
+  const p = m.slice(1).map(Number);
+  if (p.some((v) => !Number.isFinite(v)) || p[0] < 0 || p[0] > 1 || p[2] < 0 || p[2] > 1) return null;
+  return p;
+}
+// bezierAt: the eased progress (y) at time x for curve p, by solving x(t) with Newton steps and a bisection fallback.
+export function bezierAt(p, x) {
+  const [x1, y1, x2, y2] = p;
+  const f = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  const df = (a, b, t) => 3 * a * (1 - t) ** 2 + 6 * (b - a) * t * (1 - t) + 3 * (1 - b) * t * t;
+  let t = x;
+  for (let i = 0; i < 8; i++) { const e = f(x1, x2, t) - x, d = df(x1, x2, t); if (Math.abs(e) < 1e-7) return f(y1, y2, t); if (Math.abs(d) < 1e-6) break; t -= e / d; }
+  let lo = 0, hi = 1; t = x;
+  for (let i = 0; i < 40; i++) { const v = f(x1, x2, t); if (Math.abs(v - x) < 1e-7) break; if (v < x) lo = t; else hi = t; t = (lo + hi) / 2; }
+  return f(y1, y2, t);
+}
+export const bezierCss = (p) => `cubic-bezier(${p.map((v) => +v.toFixed(2)).join(', ')})`;
+
+// ---- Favicons ----
+// icoPack wraps PNG images ([{size, bytes}]) in one .ico file (PNG-in-ICO, read by every current browser).
+export function icoPack(pngs) {
+  const head = 6 + 16 * pngs.length, total = head + pngs.reduce((s, p) => s + p.bytes.length, 0);
+  const b = new Uint8Array(total), v = new DataView(b.buffer);
+  v.setUint16(2, 1, true); v.setUint16(4, pngs.length, true);
+  let off = head;
+  pngs.forEach((p, i) => {
+    const e = 6 + 16 * i;
+    b[e] = p.size >= 256 ? 0 : p.size; b[e + 1] = p.size >= 256 ? 0 : p.size;
+    v.setUint16(e + 4, 1, true); v.setUint16(e + 6, 32, true);
+    v.setUint32(e + 8, p.bytes.length, true); v.setUint32(e + 12, off, true);
+    b.set(p.bytes, off); off += p.bytes.length;
+  });
+  return b;
+}
+// zipStore builds a .zip with no compression from [{name, bytes}]. PNGs are already compressed, so nothing is lost.
+export function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], dir = [];
+  let off = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), crc = parseInt(crc32(f.bytes), 16) >>> 0;
+    const loc = new Uint8Array(30 + name.length), lv = new DataView(loc.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(8, 0, true);
+    lv.setUint16(12, 0x21, true); // 1980-01-01 00:00
+    lv.setUint32(14, crc, true); lv.setUint32(18, f.bytes.length, true); lv.setUint32(22, f.bytes.length, true);
+    lv.setUint16(26, name.length, true); loc.set(name, 30);
+    const cen = new Uint8Array(46 + name.length), cv = new DataView(cen.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(14, 0x21, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, f.bytes.length, true); cv.setUint32(24, f.bytes.length, true);
+    cv.setUint16(28, name.length, true); cv.setUint32(42, off, true); cen.set(name, 46);
+    parts.push(loc, f.bytes); dir.push(cen);
+    off += loc.length + f.bytes.length;
+  }
+  const dirLen = dir.reduce((s, d) => s + d.length, 0), end = new Uint8Array(22), ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+  ev.setUint32(12, dirLen, true); ev.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, end], { type: 'application/zip' });
+}
+export const FAVICON_SIZES = [16, 32, 48, 180, 192, 512];
+export function faviconHtml({ color = '#ffffff' } = {}) {
+  return [
+    '<link rel="icon" href="/favicon.ico" sizes="48x48">',
+    '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">',
+    '<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">',
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+    '<link rel="manifest" href="/site.webmanifest">',
+    `<meta name="theme-color" content="${metaEsc(color)}">`,
+  ].join('\n');
+}
+export function webManifest({ name = 'My site', color = '#ffffff', bg = '#ffffff' } = {}) {
+  return JSON.stringify({ name, short_name: name.slice(0, 12), icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }], theme_color: color, background_color: bg, display: 'standalone' }, null, 2);
+}
+
+// ---- Text encoder ----
+const NATO = 'Alfa Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima Mike November Oscar Papa Quebec Romeo Sierra Tango Uniform Victor Whiskey X-ray Yankee Zulu'.split(' ');
+const NATO_DIG = 'Zero One Two Three Four Five Six Seven Eight Nine'.split(' ');
+const MORSE = { a: '.-', b: '-...', c: '-.-.', d: '-..', e: '.', f: '..-.', g: '--.', h: '....', i: '..', j: '.---', k: '-.-', l: '.-..', m: '--', n: '-.', o: '---', p: '.--.', q: '--.-', r: '.-.', s: '...', t: '-', u: '..-', v: '...-', w: '.--', x: '-..-', y: '-.--', z: '--..', 0: '-----', 1: '.----', 2: '..---', 3: '...--', 4: '....-', 5: '.....', 6: '-....', 7: '--...', 8: '---..', 9: '----.', '.': '.-.-.-', ',': '--..--', '?': '..--..', "'": '.----.', '!': '-.-.--', '/': '-..-.', '(': '-.--.', ')': '-.--.-', '&': '.-...', ':': '---...', ';': '-.-.-.', '=': '-...-', '+': '.-.-.', '-': '-....-', _: '..--.-', '"': '.-..-.', $: '...-..-', '@': '.--.-.' };
+const MORSE_BACK = Object.fromEntries(Object.entries(MORSE).map(([k, v]) => [v, k]));
+const ROMAN = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+export function toRoman(n) {
+  if (!Number.isInteger(n) || n < 1 || n > 3999) return null;
+  let s = '';
+  for (const [v, r] of ROMAN) while (n >= v) { s += r; n -= v; }
+  return s;
+}
+export function fromRoman(s) {
+  const t = s.trim().toUpperCase();
+  if (!/^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/.test(t) || !t) return null;
+  let n = 0, i = 0;
+  for (const [v, r] of ROMAN) while (t.startsWith(r, i)) { n += v; i += r.length; }
+  return n;
+}
+const utf8 = (s) => [...new TextEncoder().encode(s)];
+const utf8Back = (bytes) => { const t = new TextDecoder('utf-8', { fatal: true }); return t.decode(new Uint8Array(bytes)); };
+const rot = (s, n) => s.replace(/[a-z]/gi, (c) => { const b = c <= 'Z' ? 65 : 97; return String.fromCharCode(((c.charCodeAt(0) - b + n) % 26) + b); });
+// TEXT_CODES: [key, label, encode(text) -> string | null]. Encodings run on UTF-8 bytes or code points as noted.
+export const TEXT_CODES = [
+  ['bin', 'Binary', (s) => utf8(s).map((b) => b.toString(2).padStart(8, '0')).join(' ')],
+  ['hex', 'Hex', (s) => utf8(s).map((b) => b.toString(16).padStart(2, '0')).join(' ')],
+  ['oct', 'Octal', (s) => utf8(s).map((b) => b.toString(8).padStart(3, '0')).join(' ')],
+  ['dec', 'Decimal bytes', (s) => utf8(s).join(' ')],
+  ['uni', 'Unicode code points', (s) => [...s].map((c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ')],
+  ['js', 'JavaScript escapes', (s) => [...s].map((c) => { const p = c.codePointAt(0); return p < 0x80 && p > 0x1f ? c : p > 0xffff ? `\\u{${p.toString(16)}}` : '\\u' + p.toString(16).padStart(4, '0'); }).join('')],
+  ['nato', 'NATO alphabet', (s) => [...s].map((c) => (/[a-z]/i.test(c) ? NATO[c.toLowerCase().charCodeAt(0) - 97] : /\d/.test(c) ? NATO_DIG[+c] : c === ' ' ? '·' : c)).join(' ')],
+  ['morse', 'Morse code', (s) => s.toLowerCase().split(/\s+/).filter(Boolean).map((w) => [...w].map((c) => MORSE[c] || '').filter(Boolean).join(' ')).join(' / ')],
+  ['rot13', 'ROT13', (s) => rot(s, 13)],
+  ['roman', 'Roman numerals', (s) => (/^\s*\d+\s*$/.test(s) ? toRoman(+s) : null)],
+];
+// textDecode guesses what the input is and turns it back into text. Returns {kind, label, text} or null.
+export function textDecode(input) {
+  const s = input.trim();
+  if (!s) return null;
+  const bytes = (parts, base) => { try { return utf8Back(parts.map((p) => parseInt(p, base))); } catch { return null; } };
+  const tryIt = (kind, label, text) => (text == null ? null : { kind, label, text });
+  if (/^[01]{8}(\s+[01]{8})*$/.test(s) || (/^[01]+$/.test(s) && s.length % 8 === 0)) return tryIt('bin', 'Binary', bytes(s.includes(' ') ? s.split(/\s+/) : s.match(/.{8}/g), 2));
+  if (/^\s*([.\-]+|\/)(\s+([.\-]+|\/))*\s*$/.test(s)) return tryIt('morse', 'Morse code', s.split(/\s*\/\s*/).map((w) => w.split(/\s+/).map((c) => MORSE_BACK[c] ?? '?').join('')).join(' '));
+  if (/^(U\+[0-9a-f]{4,6}\s*)+$/i.test(s)) return tryIt('uni', 'Unicode code points', s.split(/\s+/).map((p) => String.fromCodePoint(parseInt(p.slice(2), 16))).join(''));
+  if (/\\u\{?[0-9a-f]{2,6}\}?|\\x[0-9a-f]{2}/i.test(s)) return tryIt('js', 'JavaScript escapes', s.replace(/\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})/gi, (_, a, b, c) => String.fromCodePoint(parseInt(a || b || c, 16))));
+  const words = s.split(/[\s,]+/), natoIdx = (w) => NATO.findIndex((n) => n.toLowerCase() === w.toLowerCase().replace(/^alpha$/, 'alfa').replace(/^juliet$/, 'juliett').replace(/^xray$/, 'x-ray'));
+  if (words.length > 1 && words.every((w) => w === '·' || natoIdx(w) >= 0 || NATO_DIG.some((d) => d.toLowerCase() === w.toLowerCase()))) return tryIt('nato', 'NATO alphabet', words.map((w) => (w === '·' ? ' ' : natoIdx(w) >= 0 ? String.fromCharCode(97 + natoIdx(w)) : String(NATO_DIG.findIndex((d) => d.toLowerCase() === w.toLowerCase())))).join(''));
+  if (/^([0-9a-f]{2}[\s:]*)+$/i.test(s) && /[a-f]|\s/i.test(s) && s.replace(/[\s:]/g, '').length % 2 === 0) return tryIt('hex', 'Hex', bytes(s.replace(/[\s:]/g, '').match(/../g), 16));
+  if (/^[0-7]{3}(\s+[0-7]{3})+$/.test(s)) return tryIt('oct', 'Octal', bytes(s.split(/\s+/), 8));
+  if (/^\d{1,3}(\s+\d{1,3})+$/.test(s) && s.split(/\s+/).every((n) => +n < 256)) return tryIt('dec', 'Decimal bytes', bytes(s.split(/\s+/), 10));
+  if (fromRoman(s) && /^[MDCLXVI]+$/i.test(s)) return { kind: 'roman', label: 'Roman numerals', text: String(fromRoman(s)) };
+  return null;
+}
+
+// ---- HAR (HTTP Archive) ----
+const HAR_TYPES = [['doc', 'Docs', /html/], ['js', 'JS', /javascript|ecmascript/], ['css', 'CSS', /css/], ['img', 'Images', /image\//], ['font', 'Fonts', /font|woff|ttf|otf/], ['xhr', 'Fetch/XHR', /json|xml|text\/plain|grpc|graphql|x-www-form/], ['media', 'Media', /video\/|audio\//]];
+export const HAR_KINDS = [['all', 'All'], ...HAR_TYPES.map(([k, l]) => [k, l]), ['other', 'Other']];
+const SECRET_H = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token|x-csrf-token|x-xsrf-token|x-amz-security-token|x-goog-api-key)$/i;
+const SECRET_Q = /^(token|access_token|id_token|refresh_token|api_key|apikey|key|secret|password|pass|pwd|auth|code|sig|signature|session|sessionid|jwt|client_secret)$/i;
+// harParse reads a .har file into rows. Returns {entries, start, end, pages} or {error}.
+export function harParse(text) {
+  let j;
+  try { j = JSON.parse(text); } catch (e) { return { error: 'This is not valid JSON, so it is not a HAR file: ' + e.message }; }
+  const list = j?.log?.entries;
+  if (!Array.isArray(list)) return { error: 'No log.entries found. Save the file from the browser’s Network panel with “Save all as HAR”.' };
+  let start = Infinity, end = 0;
+  const entries = list.map((e, i) => {
+    const t0 = Date.parse(e.startedDateTime), mime = (e.response?.content?.mimeType || '').toLowerCase().split(';')[0];
+    const dur = Math.max(0, +e.time || 0), status = +e.response?.status || 0;
+    const kind = HAR_TYPES.find(([, , re]) => re.test(mime))?.[0] || (e._resourceType === 'fetch' || e._resourceType === 'xhr' ? 'xhr' : 'other');
+    const size = Math.max(0, e.response?._transferSize ?? (e.response?.bodySize > 0 ? e.response.bodySize + Math.max(0, e.response.headersSize || 0) : e.response?.content?.size || 0));
+    if (Number.isFinite(t0)) { start = Math.min(start, t0); end = Math.max(end, t0 + dur); }
+    let host = '', path = e.request?.url || '';
+    try { const u = new URL(e.request.url); host = u.host; path = u.pathname + u.search; } catch { /* keep the raw text */ }
+    return { i, method: e.request?.method || '', url: e.request?.url || '', host, path, status, statusText: e.response?.statusText || '', mime, kind, size, time: dur, t0, timings: e.timings || {}, req: e.request || {}, res: e.response || {} };
+  });
+  if (!Number.isFinite(start)) start = 0;
+  return { entries, start, end, total: list.length };
+}
+// harSecrets lists headers, cookies and query values in the file that look like credentials.
+export function harSecrets(entries) {
+  const found = [];
+  for (const e of entries) {
+    for (const [where, hs] of [['request', e.req.headers], ['response', e.res.headers]]) for (const x of hs || []) if (SECRET_H.test(x.name)) found.push({ i: e.i, where: `${where} header`, name: x.name, url: e.url });
+    for (const q of e.req.queryString || []) if (SECRET_Q.test(q.name)) found.push({ i: e.i, where: 'query', name: q.name, url: e.url });
+    for (const p of e.req.postData?.params || []) if (SECRET_Q.test(p.name)) found.push({ i: e.i, where: 'form field', name: p.name, url: e.url });
+    if (/"(password|access_token|refresh_token|client_secret|id_token)"\s*:/i.test(e.req.postData?.text || '')) found.push({ i: e.i, where: 'request body', name: 'JSON field', url: e.url });
+    if (/"(access_token|refresh_token|id_token)"\s*:/i.test(e.res.content?.text || '')) found.push({ i: e.i, where: 'response body', name: 'token', url: e.url });
+  }
+  return found;
+}
+// harRedact returns a copy of the HAR text with credentials replaced by "[removed]": secret headers, cookies,
+// secret query and form values (also inside the URL), password and token fields in JSON bodies.
+export function harRedact(text) {
+  const j = JSON.parse(text), R = '[removed]';
+  const scrubUrl = (u) => { try { const x = new URL(u); let hit = false; for (const k of [...x.searchParams.keys()]) if (SECRET_Q.test(k)) { x.searchParams.set(k, R); hit = true; } return hit ? x.toString() : u; } catch { return u; } };
+  const scrubJson = (t) => (typeof t === 'string' ? t.replace(/("(?:password|passwd|access_token|refresh_token|id_token|client_secret|token|secret|api_key)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, `$1"${R}"`) : t);
+  for (const e of j.log?.entries || []) {
+    const rq = e.request || {}, rs = e.response || {};
+    rq.url = scrubUrl(rq.url || '');
+    for (const hs of [rq.headers, rs.headers]) for (const x of hs || []) if (SECRET_H.test(x.name)) x.value = R;
+    for (const c of [...(rq.cookies || []), ...(rs.cookies || [])]) c.value = R;
+    for (const q of rq.queryString || []) if (SECRET_Q.test(q.name)) q.value = R;
+    if (rq.postData) { for (const p of rq.postData.params || []) if (SECRET_Q.test(p.name)) p.value = R; rq.postData.text = scrubJson(rq.postData.text); }
+    if (rs.content) rs.content.text = scrubJson(rs.content.text);
+    if (rs.redirectURL) rs.redirectURL = scrubUrl(rs.redirectURL);
+  }
+  return JSON.stringify(j, null, 2);
+}
+
+// ---- HTTP headers and Basic auth ----
+export function basicAuth(user, pass) { return 'Basic ' + b64encode(`${user}:${pass}`); }
+export function basicAuthRead(s) {
+  const m = /^(?:authorization\s*:\s*)?basic\s+([A-Za-z0-9+/=_-]+)\s*$/i.exec(s.trim());
+  if (!m) return null;
+  try {
+    const t = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+    const k = t.indexOf(':');
+    return k < 0 ? null : { user: t.slice(0, k), pass: t.slice(k + 1) };
+  } catch { return null; }
+}
+export const HEADER_INFO = {
+  'accept': 'Content types the client can handle.', 'accept-encoding': 'Compression the client understands (gzip, br, zstd).', 'accept-language': 'Preferred languages.',
+  'authorization': 'Credentials for this request. Treat as a secret.', 'cache-control': 'How long and where the response may be cached.', 'connection': 'Keep the connection open or close it (HTTP/1.1 only).',
+  'content-encoding': 'Compression applied to the body.', 'content-length': 'Body size in bytes.', 'content-type': 'Media type of the body.', 'cookie': 'Cookies sent by the client. Treat as secret.',
+  'set-cookie': 'Stores a cookie in the browser.', 'host': 'The site the request is for.', 'origin': 'The site that started a cross-site request.', 'referer': 'The page the request came from.',
+  'user-agent': 'The client software.', 'etag': 'A version tag for the resource, for conditional requests.', 'last-modified': 'When the resource last changed.', 'if-none-match': 'Only send the body if the ETag changed.',
+  'if-modified-since': 'Only send the body if it changed since this date.', 'location': 'Where to go next (redirects, created resources).', 'vary': 'Request headers that change the response; caches key on them.',
+  'access-control-allow-origin': 'CORS: which sites may read this response.', 'access-control-allow-credentials': 'CORS: whether cookies may be sent along.', 'access-control-allow-methods': 'CORS: methods allowed for the real request.',
+  'access-control-allow-headers': 'CORS: request headers allowed.', 'access-control-max-age': 'CORS: how long a preflight answer is cached.', 'access-control-expose-headers': 'CORS: response headers scripts may read.',
+  'strict-transport-security': 'HSTS: browsers use HTTPS only for this site.', 'content-security-policy': 'Limits where scripts, styles and other resources may come from.', 'x-content-type-options': 'nosniff stops browsers guessing content types.',
+  'x-frame-options': 'Older clickjacking guard; CSP frame-ancestors replaces it.', 'referrer-policy': 'How much of the URL is sent as Referer.', 'permissions-policy': 'Turns browser features (camera, geolocation…) on or off.',
+  'cross-origin-opener-policy': 'Isolates the window from cross-site popups.', 'cross-origin-embedder-policy': 'Only load cross-site resources that opt in.', 'cross-origin-resource-policy': 'Who may embed this resource.',
+  'server': 'Server software. Often trimmed so versions are not revealed.', 'x-powered-by': 'Framework name; best removed so versions are not revealed.', 'date': 'When the response was made.', 'expires': 'Old-style cache expiry date.',
+  'age': 'Seconds the response has spent in a cache.', 'retry-after': 'How long to wait before trying again.', 'www-authenticate': 'How to log in (sent with 401).', 'x-forwarded-for': 'Client IP as seen by proxies.',
+  'x-request-id': 'An id for tracing the request.', 'transfer-encoding': 'chunked means the body arrives in pieces.', 'upgrade': 'Switch protocols (WebSocket).', 'alt-svc': 'The same site over another protocol, such as HTTP/3.',
+  'content-disposition': 'Show inline or download, and the file name.', 'pragma': 'Old HTTP/1.0 cache control.', 'link': 'Related resources (preload, next page).', 'x-xss-protection': 'Obsolete; modern browsers ignore it. Use CSP.',
+};
+// headersParse reads raw HTTP headers (optionally with the request or status line). Returns {start, kind, list: [{name, value}], findings}.
+export function headersParse(text) {
+  const lines = text.replace(/\r/g, '').split('\n');
+  let start = '', kind = '';
+  const list = [], findings = [];
+  for (const raw of lines) {
+    const l = raw.trimEnd();
+    if (!l.trim()) continue;
+    if (!list.length && !start && /^(HTTP\/[\d.]+\s+\d{3}|[A-Z]+\s+\S+\s+HTTP\/[\d.]+)/.test(l)) { start = l.trim(); kind = l.startsWith('HTTP/') ? 'response' : 'request'; continue; }
+    if (/^\s/.test(raw) && list.length) { list[list.length - 1].value += ' ' + l.trim(); continue; }
+    const m = /^-H\s+['"]?([^:'"]+):\s*(.*?)['"]?\s*\\?$/.exec(l.trim()) || /^([!#$%&'*+.^_`|~0-9A-Za-z-]+)\s*:\s*(.*)$/.exec(l.trim());
+    if (m) list.push({ name: m[1].trim(), value: m[2] }); else findings.push({ level: 'warn', msg: `Not a header line: "${l.trim().slice(0, 60)}"` });
+  }
+  if (!kind) kind = list.some((x) => /^(set-cookie|server|strict-transport-security|content-security-policy|access-control-allow-origin|etag|last-modified|location)$/i.test(x.name)) ? 'response' : list.some((x) => /^(host|user-agent|accept|cookie|authorization|origin|referer)$/i.test(x.name)) ? 'request' : '';
+  const has = (n) => list.some((x) => x.name.toLowerCase() === n);
+  const counts = {};
+  for (const x of list) counts[x.name.toLowerCase()] = (counts[x.name.toLowerCase()] || 0) + 1;
+  for (const [n, c] of Object.entries(counts)) if (c > 1 && n !== 'set-cookie' && n !== 'link' && n !== 'vary') findings.push({ level: 'info', msg: `${n} appears ${c} times; most servers join the values with commas.` });
+  if (kind === 'response') {
+    for (const [n, why] of [['strict-transport-security', 'browsers may still try plain HTTP first'], ['content-security-policy', 'nothing limits where scripts can come from'], ['x-content-type-options', 'browsers may guess content types (add nosniff)'], ['referrer-policy', 'full URLs may leak to other sites']]) if (!has(n)) findings.push({ level: 'warn', msg: `No ${n}: ${why}.` });
+    if (!has('content-security-policy') && !has('x-frame-options')) findings.push({ level: 'warn', msg: 'No frame protection (CSP frame-ancestors or X-Frame-Options): the page can be framed by other sites.' });
+    for (const x of list) {
+      const n = x.name.toLowerCase(), v = x.value;
+      if (n === 'set-cookie') {
+        const nm = v.split('=')[0];
+        const miss = [!/;\s*secure/i.test(v) && 'Secure', !/;\s*httponly/i.test(v) && 'HttpOnly', !/;\s*samesite/i.test(v) && 'SameSite'].filter(Boolean);
+        if (miss.length) findings.push({ level: 'warn', msg: `Cookie ${nm} has no ${miss.join(', ')}.` });
+        if (/samesite\s*=\s*none/i.test(v) && !/;\s*secure/i.test(v)) findings.push({ level: 'bad', msg: `Cookie ${nm}: SameSite=None without Secure is rejected by browsers.` });
+      }
+      if (n === 'access-control-allow-origin' && v.trim() === '*' && has('access-control-allow-credentials')) findings.push({ level: 'bad', msg: 'Access-Control-Allow-Origin * with Allow-Credentials is refused by browsers.' });
+      if ((n === 'server' && /\d/.test(v)) || n === 'x-powered-by') findings.push({ level: 'info', msg: `${x.name}: ${v} reveals software versions; consider removing it.` });
+      if (n === 'x-xss-protection') findings.push({ level: 'info', msg: 'X-XSS-Protection is obsolete; browsers ignore it.' });
+    }
+  }
+  return { start, kind, list, findings };
+}
+// headersAs writes the headers as JSON, cURL flags, a fetch() headers object or plain lines.
+export function headersAs(list, how) {
+  if (how === 'json') return JSON.stringify(Object.fromEntries(list.map((x) => [x.name, x.value])), null, 2);
+  if (how === 'curl') return list.map((x) => `-H '${(x.name + ': ' + x.value).replace(/'/g, "'\\''")}'`).join(' \\\n');
+  if (how === 'fetch') return `headers: {\n${list.map((x) => `  ${JSON.stringify(x.name)}: ${JSON.stringify(x.value)},`).join('\n')}\n}`;
+  return list.map((x) => `${x.name}: ${x.value}`).join('\n');
+}
+
+// ---- Palette ----
+// paletteBuild: shades for each named colour, from colorShades. colors: [{name, value}]. Returns [{name, shades}] (bad colours skipped).
+export function paletteBuild(colors) {
+  return colors.map((c) => { const k = colorRead(c.value || ''); return k ? { name: slugify(c.name || 'color') || 'color', shades: colorShades(k) } : null; }).filter(Boolean);
+}
+// paletteAs: 'css' variables, Tailwind 'tw4' (@theme) or 'tw3' (config), 'scss' or 'json'.
+export function paletteAs(pal, how) {
+  if (how === 'json') return JSON.stringify(Object.fromEntries(pal.map((p) => [p.name, Object.fromEntries(p.shades.map((s) => [s.step, s.hex]))])), null, 2);
+  if (how === 'tw3') return `// tailwind.config.js\nmodule.exports = {\n  theme: {\n    extend: {\n      colors: {\n${pal.map((p) => `        ${/^[a-z_$][\w$]*$/i.test(p.name) ? p.name : `'${p.name}'`}: {\n${p.shades.map((s) => `          ${s.step}: '${s.hex}',`).join('\n')}\n        },`).join('\n')}\n      },\n    },\n  },\n};`;
+  if (how === 'tw4') return `@theme {\n${pal.map((p) => p.shades.map((s) => `  --color-${p.name}-${s.step}: ${s.oklch};`).join('\n')).join('\n\n')}\n}`;
+  if (how === 'scss') return pal.map((p) => p.shades.map((s) => `$${p.name}-${s.step}: ${s.hex};`).join('\n')).join('\n\n');
+  return `:root {\n${pal.map((p) => p.shades.map((s) => `  --${p.name}-${s.step}: ${s.hex};`).join('\n')).join('\n\n')}\n}`;
+}
+// paletteHarmony: colours that go with hex (complement, two analogous, two triadic), same lightness and chroma in OKLCH.
+export function paletteHarmony(hex) {
+  const k = colorRead(hex);
+  if (!k) return [];
+  const [L, C, H] = polar(xyzToOklab(k.xyz));
+  return [['Complement', 180], ['Analogous', -30], ['Analogous', 30], ['Triadic', 120], ['Triadic', 240]].map(([label, d]) => ({ label, hex: colorFormats(to8(srgbFit(cartesian([L, C, (H + d + 360) % 360])), 1)).hex }));
+}
